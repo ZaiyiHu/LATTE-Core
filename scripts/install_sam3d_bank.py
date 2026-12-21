@@ -1,0 +1,94 @@
+"""Materialize selected SAM 3D Gaussian checkpoints from the indexed PLY bank."""
+import argparse
+import hashlib
+import json
+import math
+import re
+from pathlib import Path
+import tempfile
+
+
+def select(rows, ids, include_rejected=False):
+    wanted = set(ids)
+    found = set()
+    chosen = []
+    for row in rows:
+        key = row["asset_id"]
+        if not re.fullmatch(r"[A-Za-z0-9_]+", row["category"]) or not re.fullmatch(re.escape(row["category"]) + r"_\d{4}", key):
+            raise ValueError("Malformed asset identifier")
+        if key in found:
+            raise ValueError(f"Duplicate ID: {key}")
+        found.add(key)
+        if wanted and key not in wanted:
+            continue
+        if row["usable"] == 1:
+            scale = float(row["uniform_scale"])
+            if not math.isfinite(scale) or scale <= 0:
+                raise ValueError(f"Invalid scale: {key}")
+        elif not include_rejected:
+            if key in wanted:
+                raise ValueError(f"{key} did not pass manual filtering. Use --include-rejected to opt in.")
+            continue
+        chosen.append(row)
+    if wanted - found:
+        raise ValueError(f"Unknown IDs: {sorted(wanted - found)}")
+    return chosen
+
+
+def verify_source(row, bank):
+    key = row["asset_id"]
+    src = bank / row["category"] / key / "splat.ply"
+    if not src.is_file() or src.stat().st_size != row["ply_bytes"]:
+        raise ValueError(f"Missing or truncated input: {src}")
+    if "sha256" in row:
+        with src.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != row["sha256"]:
+                raise ValueError(f"Checksum mismatch: {src}")
+    return src
+
+
+def convert(row, bank, target):
+    from scripts.convert_asset import convert_ply_to_gs_pth
+    key = row["asset_id"]
+    src = verify_source(row, bank)
+    out = target / key
+    if out.exists():
+        raise FileExistsError(f"Refusing to replace {out}. Use a new destination.")
+    target.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=target) as temp:
+        folder = Path(temp) / key
+        folder.mkdir()
+        convert_ply_to_gs_pth(src, folder, uniform_scale=float(row["uniform_scale"] or 1.0))
+        values = json.loads((folder / "wlh.json").read_text())
+        if len(values) != 3 or not all(math.isfinite(v) and v > 0 for v in values):
+            raise ValueError(f"Invalid dimensions: {key}")
+        folder.rename(out)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--bank", type=Path, default=Path("examples/assets"),
+                        help="Indexed PLY bank. Defaults to the three bundled examples.")
+    parser.add_argument("--target", type=Path, default=Path("resources/SAM3D_ASSETS"))
+    parser.add_argument("--ids", nargs="+", default=[])
+    parser.add_argument("--include-rejected", action="store_true")
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--verify-only", action="store_true",
+                        help="Read selected PLYs and check sizes and available SHA-256 hashes.")
+    args = parser.parse_args()
+    rows = json.loads((args.bank / "catalog.json").read_text(encoding="utf-8"))
+    chosen = select(rows, args.ids, args.include_rejected)
+    print(f"Selected {len(chosen)} of {len(rows)} assets.")
+    if args.verify_only:
+        for row in chosen:
+            verify_source(row, args.bank)
+        print("Selected PLY files verified.")
+        return
+    if args.dry_run:
+        return
+    for row in chosen:
+        convert(row, args.bank, args.target)
+
+
+if __name__ == "__main__":
+    main()

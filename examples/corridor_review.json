@@ -1,0 +1,25 @@
+[
+  {
+    "action": "place",
+    "reason": "Mark a gentle S-shaped lane with two rows of eight cones.",
+    "objects": [
+      {"asset_key": "traffic_cone_0000", "x": -4.82, "z": 25, "yaw": 0, "scale": 1, "lift_m": 0},
+      {"asset_key": "traffic_cone_0000", "x": 1.02, "z": 25, "yaw": 0, "scale": 1, "lift_m": 0},
+      {"asset_key": "traffic_cone_0000", "x": -5.36, "z": 28, "yaw": 0, "scale": 1, "lift_m": 0},
+      {"asset_key": "traffic_cone_0000", "x": 0.48, "z": 28, "yaw": 0, "scale": 1, "lift_m": 0},
+      {"asset_key": "traffic_cone_0000", "x": -6.15, "z": 31, "yaw": 0, "scale": 1, "lift_m": 0},
+      {"asset_key": "traffic_cone_0000", "x": -0.31, "z": 31, "yaw": 0, "scale": 1, "lift_m": 0},
+      {"asset_key": "traffic_cone_0000", "x": -7.14, "z": 34, "yaw": 0, "scale": 1, "lift_m": 0},
+      {"asset_key": "traffic_cone_0000", "x": -1.3, "z": 34, "yaw": 0, "scale": 1, "lift_m": 0},
+      {"asset_key": "traffic_cone_0000", "x": -8.18, "z": 37, "yaw": 0, "scale": 1, "lift_m": 0},
+      {"asset_key": "traffic_cone_0000", "x": -2.34, "z": 37, "yaw": 0, "scale": 1, "lift_m": 0},
+      {"asset_key": "traffic_cone_0000", "x": -9.06, "z": 40, "yaw": 0, "scale": 1, "lift_m": 0},
+      {"asset_key": "traffic_cone_0000", "x": -3.22, "z": 40, "yaw": 0, "scale": 1, "lift_m": 0},
+      {"asset_key": "traffic_cone_0000", "x": -9.64, "z": 43, "yaw": 0, "scale": 1, "lift_m": 0},
+      {"asset_key": "traffic_cone_0000", "x": -3.8, "z": 43, "yaw": 0, "scale": 1, "lift_m": 0},
+      {"asset_key": "traffic_cone_0000", "x": -10.02, "z": 46, "yaw": 0, "scale": 1, "lift_m": 0},
+      {"asset_key": "traffic_cone_0000", "x": -4.18, "z": 46, "yaw": 0, "scale": 1, "lift_m": 0}
+    ]
+  },
+  {"action": "accept", "reason": "Run the fixed layout through the simulator."}
+]

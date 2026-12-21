@@ -1,0 +1,26 @@
+[
+  {
+    "asset_id": "traffic_cone_0000",
+    "category": "traffic_cone",
+    "usable": 1,
+    "uniform_scale": 0.8,
+    "ply_bytes": 27940256,
+    "sha256": "73ddf328eb23a1a8307e591772cd1eff415d0d97c265282dcf3aa03650223804"
+  },
+  {
+    "asset_id": "delivery_van_0000",
+    "category": "delivery_van",
+    "usable": 1,
+    "uniform_scale": 3.0,
+    "ply_bytes": 15813408,
+    "sha256": "02348e70834eb0092e2e395376b9a664f9a1cdab041f786aaa8086add46e35e5"
+  },
+  {
+    "asset_id": "street_bench_0000",
+    "category": "street_bench",
+    "usable": 1,
+    "uniform_scale": 1.444444,
+    "ply_bytes": 14947360,
+    "sha256": "0f6d6537ab1e4a269f1aa1736657bd358d64730e262b11b283d309abc166e0da"
+  }
+]

@@ -1,2 +1,81 @@
-# LATTE-Core
-LATTE: Language-Driven Construction of 3D Driving Scenes for Closed-Loop AD Simulation (ACM MM 2026)
+<p align="center">
+  <a href="https://zaiyihu.github.io/LATTE-ProjectPage/"><img src="docs/media/latte.png" width="310" alt="LATTE"></a>
+</p>
+
+<p align="center">
+  <strong>Language-Driven Construction of 3D Driving Scenes for Closed-Loop AD Simulation</strong><br>
+  ACM Multimedia 2026
+</p>
+
+<p align="center">
+  <a href="https://zaiyihu.github.io/LATTE-ProjectPage/"><img src="docs/media/project.svg" alt="Project page"></a>
+  <a href="https://doi.org/10.1145/3767308.3835614"><img src="docs/media/paper.svg" alt="ACM paper"></a>
+  <a href="https://huggingface.co/datasets/Zaiyi/LATTE-SAM3D-600"><img src="docs/media/assets.svg" alt="600 assets on Hugging Face"></a>
+  <a href="#citation"><img src="docs/media/cite.svg" alt="BibTeX"></a>
+</p>
+
+LATTE turns a text prompt into a 3D driving scene. It places objects on a reconstructed street, checks the layout and tests it in closed-loop simulation.
+
+## One street, two drives
+
+| [Cone corridor](examples/corridor_review.json) | [Curbside delivery](examples/roadside_review.json) |
+| :--- | :--- |
+| ![Two rows of cones curve along the street](docs/media/corridor.png) | ![A delivery van, cones and a bench line the right curb](docs/media/roadside.png) |
+| Create a winding lane with eight pairs of cones. | Park a van by the curb and leave room to pass. |
+
+Both examples use fixed object poses. UniAD and iLQR compute the trajectory as the car moves.
+
+## Asset collection
+
+[![Twelve rotating SAM 3D reconstructions, including a van, bench, hydrant, forklift and signal](docs/media/gallery.gif)](https://zaiyihu.github.io/LATTE-ProjectPage/#assets)
+
+**600 Gaussian assets across 60 categories.** The bundled [cone, van and bench](examples/assets/catalog.json) cover both examples.
+
+[Explore 60 objects in 360°](https://zaiyihu.github.io/LATTE-ProjectPage/#assets) · [Get the dataset on Hugging Face](https://huggingface.co/datasets/Zaiyi/LATTE-SAM3D-600) · [Full collection setup](docs/RUN.md#6-optional-full-bank)
+
+## Quick start
+
+**CPU demo** · Use Python 3.11 or 3.12 in a fresh environment. The planner moves a van out of the way on its second attempt. Look for `replan_required` followed by `toy_pass`.
+
+```bash
+python -m pip install -r requirements-cpu.txt
+python -m scripts.install_sam3d_bank --verify-only
+python -m agents.autoplan --out outputs/demo
+```
+
+**Closed-loop drives** · Follow the [Linux GPU setup](docs/RUN.md) for the Waymo scene and UniAD weights. Run both presets from the simulator environment with the GPU IDs set in the guide.
+
+```bash
+CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m scripts.reproduce \
+  --scene corridor --drive --ad-cuda "$POLICY_GPU" --out outputs/corridor
+CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m scripts.reproduce \
+  --scene roadside --drive --ad-cuda "$POLICY_GPU" --out outputs/roadside
+```
+
+Look for `drive_pass` and open `run/turn-01/drive/video.mp4` inside each output folder.
+
+[Preview on one GPU](docs/RUN.md#3-replay-the-bundled-examples) · [Test collision recovery](docs/RUN.md#4-test-collision-recovery) · [Try your own prompt with Astra](docs/RUN.md#7-use-astra)
+
+## Citation
+
+If you use LATTE in your research, please cite our [ACM Multimedia paper](https://doi.org/10.1145/3767308.3835614).
+
+```bibtex
+@inproceedings{hu2026latte,
+  author    = {Hu, Zaiyi and Wu, Haifeng and Liao, Yiyi and Duan, Lixin and Li, Wen},
+  title     = {{LATTE}: Language-Driven Construction of {3D} Driving Scenes
+               for Closed-Loop {AD} Simulation},
+  booktitle = {Proceedings of the 34th ACM International Conference on Multimedia},
+  year      = {2026},
+  pages     = {3279--3288},
+  doi       = {10.1145/3767308.3835614}
+}
+```
+
+## Acknowledgments
+
+We thank the [HUGSIM](https://github.com/hyzhou404/HUGSIM) team for open-sourcing the simulator and scene reconstructions that power LATTE’s closed-loop drives. We also thank the [UniAD](https://github.com/OpenDriveLab/UniAD) team for the driving policy.
+
+[HUGSIM license](licenses/HUGSIM.txt) · [UniAD license](licenses/UniAD.txt)
+
+> <sub>We used GPT Astra to extract this code from the original LATTE source, so some implementation details may differ.</sub>

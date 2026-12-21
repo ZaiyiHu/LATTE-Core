@@ -1,0 +1,76 @@
+[
+  {
+    "action": "place",
+    "reason": "Place the eight cones in a gradual diagonal taper.",
+    "objects": [
+      {
+        "asset_key": "traffic_cone_0000",
+        "x": 2.05,
+        "z": 18,
+        "yaw": 0,
+        "scale": 1,
+        "lift_m": 0
+      },
+      {
+        "asset_key": "traffic_cone_0000",
+        "x": 1.45,
+        "z": 20.5,
+        "yaw": 0,
+        "scale": 1,
+        "lift_m": 0
+      },
+      {
+        "asset_key": "traffic_cone_0000",
+        "x": 0.85,
+        "z": 23,
+        "yaw": 0,
+        "scale": 1,
+        "lift_m": 0
+      },
+      {
+        "asset_key": "traffic_cone_0000",
+        "x": 0.25,
+        "z": 25.5,
+        "yaw": 0,
+        "scale": 1,
+        "lift_m": 0
+      },
+      {
+        "asset_key": "traffic_cone_0000",
+        "x": -0.35,
+        "z": 28,
+        "yaw": 0,
+        "scale": 1,
+        "lift_m": 0
+      },
+      {
+        "asset_key": "traffic_cone_0000",
+        "x": -0.95,
+        "z": 30.5,
+        "yaw": 0,
+        "scale": 1,
+        "lift_m": 0
+      },
+      {
+        "asset_key": "traffic_cone_0000",
+        "x": -1.55,
+        "z": 33,
+        "yaw": 0,
+        "scale": 1,
+        "lift_m": 0
+      },
+      {
+        "asset_key": "traffic_cone_0000",
+        "x": -2.15,
+        "z": 36,
+        "yaw": 0,
+        "scale": 1,
+        "lift_m": 0
+      }
+    ]
+  },
+  {
+    "action": "accept",
+    "reason": "Check the corrected layout with the policy."
+  }
+]
