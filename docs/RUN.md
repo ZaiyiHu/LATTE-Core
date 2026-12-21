@@ -1,9 +1,10 @@
 # Reproduce a Waymo drive on Linux
 
-Use Bash in the extracted `LATTE/` directory. For the [CPU demo](../README.md#quick-start), see the [environment commands](#8-cpu-environment-and-tests). Start a fresh shell for this guide. Use a local filesystem with named pipes. Use one NVIDIA GPU for rendering or two for a full drive, with compatible drivers. For preview only, skip all Python 3.9 and policy commands, including the policy checkout and checkpoint. The reference setup uses CUDA 11.8, Python 3.11.10 for rendering and Python 3.9.23 for UniAD. Use the physical device IDs reported by `nvidia-smi` and keep the same shell throughout.
+Use Bash at the repository root. For the [CPU demo](../README.md#quick-start), see the [environment commands](#8-cpu-environment-and-tests). Start a fresh shell for this guide. Use a local filesystem with named pipes. Use one NVIDIA GPU for rendering or two for a full drive, with compatible drivers. For preview only, skip all Python 3.9 and policy commands, including the policy checkout and checkpoint. The reference setup uses CUDA 11.8, Python 3.11.10 for rendering and Python 3.9.23 for UniAD. Use the physical device IDs reported by `nvidia-smi` and keep the same shell throughout.
 
 ```bash
 export SIM_GPU=0 POLICY_GPU=1
+export LATTE_POLICY_TIMEOUT=600
 export PYTHONNOUSERSITE=1
 unset PYTHONPATH
 nvidia-smi
@@ -106,6 +107,10 @@ CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m scripts.reproduce --scene roadside --d
 
 Each command should exit successfully. Verify `run/history.json` and `run/turn-01/drive/rollout.json` in each output directory. The corridor check linearly interpolates the ego X coordinate between adjacent recorded poses at every cone pair's Z. It checks the vehicle center crossed from behind each gate to the space between its markers. The simulator separately tests the vehicle footprint for collisions and clearance. The expected corridor output includes `Crossed all eight gates.` and `crossings.json`. GPU execution can vary across machines.
 
+### Run the three-agent SCLO example
+
+Follow [the four-cone walkthrough](METHODS.md#run-sclo-in-hugsim) to execute the Manager and Editor transcript, optimize the initial poses and drive the refined layout. Use the same shell and GPU settings. The two fixed presets above preserve their original poses.
+
 ## 4. Test collision recovery
 
 This optional test uses the original eight-cone recovery example. Install the bundled objects once into `resources/SAM3D_ASSETS/` for commands that use the shared bank. Reuse converted objects only if built with this version and catalog. Keep older outputs separate. Existing directories are protected against replacement.
@@ -115,13 +120,13 @@ python -m scripts.install_sam3d_bank
 CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m scripts.offline_astra_check --engine drive --ad-cuda "$POLICY_GPU" --out outputs/recovery
 ```
 
-Expect a deliberate first collision, `replan_required` and finally `drive_pass` if the revised eight-cone layout passes. The real Responses SDK receives four scripted replies via a local HTTP mock. No API key or live model is used. The test checks collision feedback and runs actual rendering, UniAD inference and iLQR control on both drives. The second drive starts again from the initial pose. Live model results can differ.
+Expect a deliberate first collision, `replan_required` and finally `drive_pass` if the revised eight-cone layout passes. The real Responses SDK receives six scripted replies via a local HTTP mock. The Manager and Scene Editor bind eight cones. The Layout Agent proposes and accepts two layouts, each refined by SCLO. No API key or live model is used. The test checks collision feedback and runs actual rendering, UniAD inference and iLQR control on both drives. The second drive starts again from the initial pose. Live model results can differ.
 
 ## 5. Inspect the result
 
 * Open `outputs/recovery/history.json` and `sdk-mock-trace.json` for decisions and feedback. Check `turn-01/drive/rollout.json` for the failure and `turn-03/drive/rollout.json` for the revised trajectory. The MP4 shows pre-action frames. The trace records post-action poses.
 * Passing requires the final reference index, zero sampled collisions and minimum foreground clearance of at least 0.5 m. Foreground checks use oriented rectangles and background checks use scene points. These simulation checks do not establish real-world safety.
-* A short `--max-steps` test is incomplete. A stopped or exhausted AutoPlan run exits with code 2. If the policy exits, read `turn-*/drive/output.txt` and `turn-*/policy.log` locally. Check GPU availability and the policy interpreter. `LATTE_POLICY_TIMEOUT` defaults to 180 seconds per FIFO exchange.
+* A short `--max-steps` test is incomplete. A stopped or exhausted AutoPlan run exits with code 2. If the policy exits, read `turn-*/drive/output.txt` and `turn-*/policy.log` locally. Check GPU availability and the policy interpreter. The guide allows 600 seconds per FIFO exchange for cold starts. The code defaults to 180 seconds when `LATTE_POLICY_TIMEOUT` is unset.
 * Keep logs, camera images and trajectories private. For online inference, read the [Astra instructions](#7-use-astra) before sending any images.
 
 
@@ -186,15 +191,15 @@ In the replay command, change the asset root to `resources/SAM3D_WORKZONE`. Look
 
 ## 7. Use Astra
 
-First install the three examples into the shared runtime directory with `python -m scripts.install_sam3d_bank` if you have not already done so. The reproduction commands above keep their converted copies private to each run. Only enable this after checking the local examples and permissions for the scene images. In Bash, enter the key privately. No key is included. The adapter reads `ASTRA_API_KEY` first and can also use `OPENAI_API_KEY`. Model access is required.
+For live GPU runs, the Manager and Scene Editor run before the Layout Agent. See [role contracts and replay](METHODS.md) and [building missing objects](IGAC.md). First install the three examples into the shared runtime directory with `python -m scripts.install_sam3d_bank` if you have not already done so. The reproduction commands above keep their converted copies private to each run. Only enable this after checking the local examples and permissions for the scene images. In Bash, enter the key privately. No key is included. The adapter reads `ASTRA_API_KEY` first and can also use `OPENAI_API_KEY`. Model access is required.
 
 ```bash
 read -rsp "Astra API key " ASTRA_API_KEY
 echo
 export ASTRA_API_KEY
 export ASTRA_MODEL=gpt-6.3-astra
-CUDA_VISIBLE_DEVICES=0 python -m agents.autoplan --backend astra --engine drive \
-  --ad-cuda 1 --turns 8 --min-clearance 0.5 --out outputs/live \
+CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m agents.autoplan --backend astra --engine drive \
+  --ad-cuda "$POLICY_GPU" --turns 8 --min-clearance 0.5 --out outputs/live \
   --prompt "Park a delivery van along the right curb and leave room to pass."
 unset ASTRA_API_KEY
 ```
@@ -208,11 +213,11 @@ A live run can send the prompt, asset IDs and dimensions, road estimates, camera
 3. [The renderer](../sim/renderer.py) produces a preview. The reviewer can revise, accept or stop. Road margins and long-axis angles are estimates. Use the camera to disambiguate front and rear.
 4. [The simulator](../sim/run.py) restarts UniAD from the initial pose for each accepted drive. A collision, route deviation, low clearance or step limit prompts another layout. Replanning changes object placement between drives. UniAD and iLQR control the vehicle throughout.
 
-Each proposal replaces the full object list. Coordinates are world metres, X right and Z forward. Yaw is in radians. Local dimensions follow X span, Z span and height. The uniform scale is relative to the calibrated runtime object. Positive `lift_m` raises the object from estimated contact. See the [van](../examples/van_review.json), [bench](../examples/bench_review.json) and [collision recovery](../examples/cones_recovery.json) decisions. A prior `history.json` can also be used with `--responses`. Scripted choices and online model choices can produce different results.
+Each proposal replaces the full object list. Coordinates are world metres, X right and Z forward. Yaw is in radians. Local dimensions follow X span, Z span and height. The uniform scale is relative to the calibrated runtime object. Positive `lift_m` raises the object from estimated contact. See the [van](../examples/van_review.json), [bench](../examples/bench_review.json) and [collision recovery](../examples/cones_recovery.json) decisions. A prior `history.json` can also be used with `--responses` and `--backend replay`. Use the same asset bank and engine. The saved plan restores role bindings and the original layout proposals are optimized again. Scripted choices and online model choices can produce different results.
 
 ## 8. CPU environment and tests
 
-Start in the extracted `LATTE/` directory with Python 3.11 or 3.12. Use a fresh output name for each run.
+Start at the repository root with Python 3.11 or 3.12. Use a fresh output name for each run.
 
 ```bash
 python3 -m venv .venv
@@ -223,7 +228,7 @@ python -m agents.autoplan --out outputs/demo
 python -m pytest -q tests
 ```
 
-On Windows, use `python -m venv .venv` and activate with `.\.venv\Scripts\Activate.ps1` in PowerShell. The scripted demo needs no API key, GPU or dataset. A synthetic van blocks a straight path. The second proposal changes its rotation, size and location. Expect `replan_required` followed by `toy_pass`. Open `outputs/demo/history.json` and the two `turn-*/map.png` files.
+On Windows, use `python -m venv .venv` and activate with `.\.venv\Scripts\Activate.ps1` in PowerShell. The scripted demo needs no API key, GPU or dataset. A synthetic van blocks a straight path. The second proposal changes its rotation, size and location. Expect `replan_required` followed by `toy_pass`. Open `outputs/demo/history.json` and the two `turn-*/map.png` files. Additional tests use PyTorch and plyfile. See [SCLO on CPU](METHODS.md#run-sclo-on-cpu).
 
 Two optional offline checks exercise the EIS metric and the Responses SDK. The SDK check uses a local HTTP mock that verifies image inputs and feedback after the first collision.
 

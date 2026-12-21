@@ -53,6 +53,8 @@ class Renderer:
         mask = (labels > 1) & (labels != 10) & (scene_fields[1][:, 0] > .8)
         self.background = scene_fields[0][mask]
         self.ground = torch.cat([p[0][p[-1].argmax(dim=-1) == 0] for p in self.parts]).cpu().numpy()
+        # Retain the two labeled ground surfaces in this Waymo preset.
+        self.sidewalk = torch.cat([p[0][p[-1].argmax(dim=-1) == 1] for p in self.parts]).cpu().numpy()
         self.boxes = []
 
     def insert(self, root: Path, item, ground_y):
@@ -98,4 +100,3 @@ class Renderer:
             weight = coeffs[:, :9].view(3, 3) + torch.eye(3, device="cuda")
             rgb = (rgb.reshape(-1, 3) @ weight + coeffs[:, -3:]).view(h, w, 3)
         return (rgb.clamp(0, 1).cpu().numpy() * 255).astype(np.uint8)
-

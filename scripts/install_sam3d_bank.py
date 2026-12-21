@@ -62,6 +62,9 @@ def convert(row, bank, target):
     with tempfile.TemporaryDirectory(dir=target) as temp:
         folder = Path(temp) / key
         folder.mkdir()
+        meta = {name: row[name] for name in ("asset_id", "category", "facing_at_yaw_zero",
+                "uniform_scale", "yaw_rad", "sha256") if name in row}
+        (folder / "asset.json").write_text(json.dumps(meta, indent=2))
         convert_ply_to_gs_pth(src, folder, uniform_scale=float(row["uniform_scale"] or 1.0),
                               yaw_rad=float(row.get("yaw_rad", 0)))
         values = json.loads((folder / "wlh.json").read_text())

@@ -16,6 +16,10 @@
 
 LATTE turns a text prompt into a 3D driving scene. It places objects on a reconstructed street, checks the layout and tests it in closed-loop simulation.
 
+**LATTE Core v4** · [Three-agent workflow](docs/METHODS.md) · [Build an asset](docs/IGAC.md) · [Optimize a layout](docs/METHODS.md#run-sclo-on-cpu) · [Drive on Linux](docs/RUN.md) · [Validation](docs/VALIDATION.md)
+
+The Manager parses the request, the Scene Editor resolves assets and the Layout Agent proposes poses. SCLO refines the layout before simulation. Run the saved decisions locally or connect Astra for new prompts. This release focuses on a Waymo scene and the core methods in Sections 3.1–3.3 of the paper.
+
 ## One street, two drives
 
 | [Cone corridor](examples/corridor_review.json) | [Curbside delivery](examples/roadside_review.json) |
@@ -31,7 +35,7 @@ Both examples use fixed object poses. UniAD and iLQR compute the trajectory as t
 
 **96 selected objects across 21 categories** · [Browse the shortlist](https://huggingface.co/datasets/Zaiyi/LATTE-SAM3D-600/blob/main/resources/SAM3D_600/curated.csv) · [Drive through a work zone](docs/RUN.md#replay-a-work-zone-from-the-shortlist)
 
-The complete archive preserves 600 Gaussian assets across 60 categories, including partial and misclassified reconstructions. The gallery samples the archive at individual scales. Both drives above use the bundled [cone, van and bench](examples/assets/catalog.json).
+The complete archive preserves 600 Gaussian assets across 60 categories, including partial and misclassified reconstructions. The gallery samples the archive at individual scales. The two drives together use the bundled [cone, van and bench](examples/assets/catalog.json).
 
 [Explore 60 objects in 360°](https://zaiyihu.github.io/LATTE-ProjectPage/#assets) · [Get the dataset on Hugging Face](https://huggingface.co/datasets/Zaiyi/LATTE-SAM3D-600) · [Full collection setup](docs/RUN.md#6-optional-full-bank)
 
@@ -46,6 +50,8 @@ python -m pip install -r requirements-cpu.txt
 python -m scripts.install_sam3d_bank --verify-only
 python -m agents.autoplan --out outputs/demo
 ```
+
+**Try the optimizer** · [Run the four-cone example on CPU](docs/METHODS.md#run-sclo-on-cpu). Start with two overlapping cones, inspect the corrected footprints and compare the costs in `sclo.json`.
 
 **Closed-loop drives** · Follow the [Linux GPU setup](docs/RUN.md) for the Waymo scene and UniAD weights. Run both presets from the simulator environment with the GPU IDs set in the guide.
 
@@ -76,9 +82,13 @@ If you use LATTE in your research, please cite our [ACM Multimedia paper](https:
 }
 ```
 
+## License
+
+The [MIT license](LICENSE) covers original LATTE code. [Third-party notices and asset terms](docs/METHODS.md#scope-and-licenses) apply separately.
+
 ## Acknowledgments
 
-We thank the [HUGSIM](https://github.com/hyzhou404/HUGSIM) team for open-sourcing the simulator and scene reconstructions that power LATTE’s closed-loop drives. We also thank the [UniAD](https://github.com/OpenDriveLab/UniAD) team for the driving policy.
+We thank the [SAM 3](https://github.com/facebookresearch/sam3) and [SAM 3D Objects](https://github.com/facebookresearch/sam-3d-objects) teams for the asset tools, the [HUGSIM](https://github.com/hyzhou404/HUGSIM) team for open-sourcing the simulator and scene reconstructions that power LATTE’s closed-loop drives. We also thank the [UniAD](https://github.com/OpenDriveLab/UniAD) team for the driving policy.
 
 [HUGSIM license](licenses/HUGSIM.txt) · [UniAD license](licenses/UniAD.txt)
 

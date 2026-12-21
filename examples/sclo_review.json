@@ -1,0 +1,66 @@
+[
+  {
+    "action": "place",
+    "reason": "Mark the right side with a short line. The first two initial cones overlap.",
+    "objects": [
+      {
+        "asset_key": "traffic_cone_0000",
+        "x": 2.1,
+        "z": 18.2,
+        "yaw": 0,
+        "scale": 1,
+        "lift_m": 0
+      },
+      {
+        "asset_key": "traffic_cone_0000",
+        "x": 2.1,
+        "z": 18.55,
+        "yaw": 0,
+        "scale": 1,
+        "lift_m": 0
+      },
+      {
+        "asset_key": "traffic_cone_0000",
+        "x": 1.8,
+        "z": 21.8,
+        "yaw": 0,
+        "scale": 1,
+        "lift_m": 0
+      },
+      {
+        "asset_key": "traffic_cone_0000",
+        "x": 1.55,
+        "z": 23.6,
+        "yaw": 0,
+        "scale": 1,
+        "lift_m": 0
+      }
+    ],
+    "constraints": [
+      {
+        "id": "spacing",
+        "type": "spacing",
+        "group": [
+          "o1",
+          "o2",
+          "o3",
+          "o4"
+        ],
+        "mode": "min_dist",
+        "params": {
+          "min_dist": 1.4
+        }
+      },
+      {
+        "id": "keep",
+        "type": "keep_clear",
+        "region_id": "ego_corridor",
+        "margin": 0.08
+      }
+    ]
+  },
+  {
+    "action": "accept",
+    "reason": "Run the refined four-cone layout through the driving policy."
+  }
+]

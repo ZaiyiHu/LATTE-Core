@@ -1,0 +1,15 @@
+{
+  "manager": [
+    {
+      "category": "traffic_cone",
+      "count": 4,
+      "region": "road"
+    }
+  ],
+  "editor": [
+    "traffic_cone_0000",
+    "traffic_cone_0000",
+    "traffic_cone_0000",
+    "traffic_cone_0000"
+  ]
+}

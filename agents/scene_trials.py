@@ -10,12 +10,15 @@ import sys
 from PIL import Image, ImageDraw
 from shapely.geometry import Polygon
 
+
 def save(path, value):
     path.write_text(json.dumps(value, indent=2, allow_nan=False) + "\n", encoding="utf-8")
 
 
-def catalog(root):
+def catalog(root, allow_empty=False):
     bank = {}
+    if not root.is_dir():
+        raise ValueError("No runtime bank. Run python -m scripts.install_sam3d_bank or pass --asset-root.")
     for folder in sorted(root.iterdir()):
         if (not re.fullmatch(r"[A-Za-z0-9_-]+", folder.name)
                 or not (folder / "gs.pth").is_file() or not (folder / "wlh.json").is_file()):
@@ -24,7 +27,7 @@ def catalog(root):
         if len(dims) != 3 or not all(math.isfinite(v) and v > 0 for v in dims):
             raise ValueError(f"Invalid dimensions for {folder.name}")
         bank[folder.name] = dims
-    if not bank:
+    if not bank and not allow_empty:
         raise ValueError("No runtime assets. Install the calibrated bank first.")
     return bank
 
@@ -39,7 +42,7 @@ def ego(z=10):
     return rect(0, z, 0, 1.6, 3.0)
 
 
-def validate(objects, bank):
+def validate(objects, bank, *, initial=False):
     if not isinstance(objects, list) or not 1 <= len(objects) <= 16:
         raise ValueError("Place between 1 and 16 objects")
     shapes, sizes = [], []
@@ -58,7 +61,7 @@ def validate(objects, bank):
         w, l, h = (v * obj["scale"] for v in bank[key])
         shape = rect(obj["x"], obj["z"], obj["yaw"], w, l)
         for j, other in enumerate([ego()] + shapes):
-            if shape.intersects(other):
+            if not initial and shape.intersects(other):
                 raise ValueError(f"Object {i} overlaps " + (f"object {j}" if j else "the starting ego"))
         shapes.append(shape)
         sizes.append([round(v, 4) for v in (w, l, h)])

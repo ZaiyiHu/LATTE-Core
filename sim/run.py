@@ -168,8 +168,10 @@ def main():
         Image.fromarray(mosaic(obs["rgb"])).save(out / "sim_first_frame_6cam.png")
         if args.trial.name == "baseline":
             np.save(out / "ground.npy", world.renderer.ground, allow_pickle=False)
+            from agents.surface import project
+            np.save(out / "surface.npy", project(world.renderer.ground, world.renderer.sidewalk),
+                    allow_pickle=False)
 
 
 if __name__ == "__main__":
     main()
-

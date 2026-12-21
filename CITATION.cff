@@ -1,0 +1,28 @@
+cff-version: 1.2.0
+message: "Please cite the ACM Multimedia paper when using LATTE."
+type: software
+title: LATTE Core
+version: "4.0.0"
+license: MIT
+repository-code: "https://github.com/ZaiyiHu/LATTE-Core"
+url: "https://zaiyihu.github.io/LATTE-ProjectPage/"
+authors:
+  - {family-names: Hu, given-names: Zaiyi}
+  - {family-names: Wu, given-names: Haifeng}
+  - {family-names: Liao, given-names: Yiyi}
+  - {family-names: Duan, given-names: Lixin}
+  - {family-names: Li, given-names: Wen}
+preferred-citation:
+  type: conference-paper
+  title: "LATTE: Language-Driven Construction of 3D Driving Scenes for Closed-Loop AD Simulation"
+  authors:
+    - {family-names: Hu, given-names: Zaiyi}
+    - {family-names: Wu, given-names: Haifeng}
+    - {family-names: Liao, given-names: Yiyi}
+    - {family-names: Duan, given-names: Lixin}
+    - {family-names: Li, given-names: Wen}
+  collection-title: Proceedings of the 34th ACM International Conference on Multimedia
+  year: 2026
+  start: 3279
+  end: 3288
+  doi: 10.1145/3767308.3835614

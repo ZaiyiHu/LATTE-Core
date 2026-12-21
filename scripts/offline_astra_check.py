@@ -1,4 +1,4 @@
-"""Exercise the real Responses SDK with a local HTTP mock and the v3 planner."""
+"""Exercise the real Responses SDK with a local HTTP mock and the LATTE planner."""
 import argparse
 import json
 from pathlib import Path
@@ -20,6 +20,9 @@ def main():
     calls = []
     toy = args.engine == "toy"
     actions = autoplan.demo() if toy else json.loads(Path("examples/cones_recovery.json").read_text())
+    if not toy:
+        actions = [[dict(category="traffic_cone", count=8, region="road")],
+                   ["traffic_cone_0000"] * 8, *actions]
 
     def handle(request):
         data = json.loads(request.content)
@@ -30,13 +33,14 @@ def main():
                    for p in parts[1:])
         i = len(calls)
         assert len(parts) >= (2 if toy else 3)
-        if i == 2:
+        if i == (2 if toy else 4):
             assert ctx["last_drive"]["collision_steps"] and not ctx["review_allowed"]
             if not toy:
-                assert len(parts) == 4
+                assert len(parts) == 5
         action = actions[i]
-        calls.append(dict(turn=i+1, images=len(parts)-1, action=action["action"],
-                          review=ctx["review_allowed"], last_event=(ctx["last_drive"] or {}).get("event")))
+        label = action["action"] if isinstance(action, dict) else ["manager", "editor"][i]
+        calls.append(dict(turn=i+1, images=len(parts)-1, action=label,
+                          review=ctx.get("review_allowed"), last_event=(ctx.get("last_drive") or {}).get("event")))
         print("LOCAL HTTP MOCK", calls[-1], flush=True)
         (args.out / "sdk-mock-trace.json").write_text(json.dumps(calls, indent=2))
         content = dict(type="output_text", text=json.dumps(action), annotations=[])
@@ -54,7 +58,7 @@ def main():
     with patch.object(autoplan.astra_api, "get_key", return_value="local-mock"), \
             patch("openai.OpenAI", side_effect=client):
         status = autoplan.run(args)
-    if len(calls) != 4 or status != ("toy_pass" if toy else "drive_pass"):
+    if len(calls) != len(actions) or status != ("toy_pass" if toy else "drive_pass"):
         raise SystemExit(f"Offline recovery check failed with {status}")
     print("PASS with scripted decisions and no API traffic")
 

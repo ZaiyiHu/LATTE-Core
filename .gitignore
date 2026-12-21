@@ -39,6 +39,12 @@
 !/examples/assets/street_bench/street_bench_0000/
 !/examples/assets/street_bench/street_bench_0000/splat.ply
 !/examples/*_review.json
+!/examples/*_plan.json
+!/LICENSE
+!/CITATION.cff
+!/.github/
+!/.github/workflows/
+!/.github/workflows/tests.yml
 !/examples/cones_recovery.json
 !/examples/scenarios/
 !/examples/scenarios/waymo/

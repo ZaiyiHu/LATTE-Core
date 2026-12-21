@@ -52,6 +52,8 @@ def compute_eis(
     obstacles: Optional[Sequence[Any]] = None,
     config: Optional[Union[EISConfig, Mapping[str, Any]]] = None,
     visibility_overrides: Optional[Mapping[str, Mapping[str, Any]]] = None,
+    *,
+    exclude_self: bool = False,
 ) -> Dict[str, Any]:
     cfg = _normalize_config(config)
     ego_xy, ego_yaw = _parse_ego_pose(scene_state)
@@ -103,7 +105,8 @@ def compute_eis(
             V, visible_count, total_rays = _visibility(
                 ego_xy=ego_xy,
                 asset_poly=poly,
-                obstacles=obstacle_polys,
+                obstacles=([p for p in obstacle_polys if not p.equals(poly)]
+                           if exclude_self and HAS_SHAPELY else obstacle_polys),
                 samples=int(cfg.ray_samples),
             )
 

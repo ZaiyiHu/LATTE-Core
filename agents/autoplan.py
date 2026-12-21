@@ -6,6 +6,7 @@ import math
 from pathlib import Path
 
 from agents import astra_api
+from agents import surface, team
 from agents.scene_trials import (assess, catalog, critical_frame, draw_map, materialize,
                                  road_hints, road_samples, run_sim, save, toy_drive, validate)
 
@@ -31,6 +32,17 @@ leave a wider passage. A step cap is inconclusive. Never change the policy or th
 Only accept when review_allowed is true. If corrections are needed, place again."""
 
 
+LAYOUT = """
+You are the Layout Agent. Use exactly the ordered bindings, including repeated objects.
+The extra semantic view has purple road, pink sidewalk, unknown black, with +Z up.
+Facing is at zero placement yaw. Preserve IDs and counts. A first place may include
+"constraints": [{"id":"gap","type":"spacing","group":["o1","o2"],"mode":"min_dist",
+"params":{"min_dist":1.5}}]. Optional relations include align_with (a,b),
+point_towards (src,dst, local +Z), keep_clear (region_id ego_corridor, targets),
+and in_region (target,region_id). Give each a unique id. Omit constraints on revisions.
+SCLO refines positions and headings. Review the refined layout against the original prompt."""
+
+
 def demo():
     def place(x, yaw, scale, reason):
         return dict(action="place", reason=reason, objects=[dict(
@@ -41,14 +53,14 @@ def demo():
             dict(action="accept", reason="The revised footprint leaves a gap. Test again.")]
 
 
-def ask(context, images):
+def ask(context, images, system=SYSTEM):
     parts = [{"type": "text", "text": json.dumps(context, allow_nan=False)}]
     for path in images:
         mime = "jpeg" if path.suffix == ".jpg" else "png"
         data = base64.b64encode(path.read_bytes()).decode("ascii")
         parts.append({"type": "image_url", "image_url": {"url": f"data:image/{mime};base64,{data}"}})
     try:
-        return astra_api.ask([{"role": "system", "content": SYSTEM}, {"role": "user", "content": parts}])
+        return astra_api.ask([{"role": "system", "content": system}, {"role": "user", "content": parts}])
     except Exception as exc:
         raise RuntimeError(f"Astra request failed ({type(exc).__name__}). Check access and connection.") from None
 
@@ -60,6 +72,8 @@ def parse(text):
     if not isinstance(obj, dict) or obj.get("action") not in ("place", "accept", "stop"):
         raise ValueError("Expected action place, accept or stop")
     fields = {"action", "reason"} | ({"objects"} if obj["action"] == "place" else set())
+    if obj["action"] == "place" and "constraints" in obj:
+        fields.add("constraints")
     if set(obj) != fields or not isinstance(obj["reason"], str) or not obj["reason"].strip():
         raise ValueError("Include a reason and only the specified fields")
     return obj
@@ -72,15 +86,27 @@ def run(args):
     if args.backend == "demo" and not toy:
         raise ValueError("The scripted demo needs --engine toy")
     actions = demo()
+    transcript = None
     if args.backend == "replay":
         if not args.responses:
             raise ValueError("Replay needs --responses FILE")
         actions = json.loads(args.responses.read_text(encoding="utf-8"))
         if isinstance(actions, dict) and isinstance(actions.get("turns"), list):
+            transcript = actions.get("plan")
             actions = [item["decision"] for item in actions["turns"] if "decision" in item]
         if not isinstance(actions, list):
             raise ValueError("Replay file must contain an array of decisions")
-    bank = {"demo_van": [3, 1.2, 1.35]} if toy else catalog(args.asset_root)
+    use_team = bool(getattr(args, "plan", None) or transcript or (not toy and args.backend == "astra"))
+    if getattr(args, "igac", None) and (not use_team or toy):
+        raise ValueError("--igac needs a plan or the live GPU backend")
+    if not toy and getattr(args, "igac", None):
+        args.asset_root.mkdir(parents=True, exist_ok=True)
+    if toy and use_team:
+        bank, toy_assets = team.bundled()
+    elif toy:
+        bank = {"demo_van": [3, 1.2, 1.35]}
+    else:
+        bank = catalog(args.asset_root, allow_empty=bool(getattr(args, "igac", None)))
     out = args.out.resolve()
     out.mkdir(mode=0o700, parents=True, exist_ok=False)
     log = dict(backend=args.backend, engine=args.engine, prompt=args.prompt,
@@ -112,6 +138,18 @@ def run(args):
         return result
 
     images = views(base)
+    plan, assets = None, {}
+    if use_team:
+        import numpy as np
+        field = surface.synthetic(road) if toy else np.load(base / "view/surface.npy", allow_pickle=False)
+        surface.preview(field, base / "semantic.png")
+        images.append(base / "semantic.png")
+        plan, assets = team.prepare(args, out, bank, road, images, ask, transcript,
+                                    toy_assets if toy else None)
+        log["plan"] = plan
+        bank = {k: bank[k] for k in plan["editor"]}
+    locked = None
+    rules = None
     current, feedback, summary = [], {}, None
     review = False
     for turn in range(1, args.turns + 1):
@@ -121,7 +159,11 @@ def run(args):
                        images=[p.relative_to(out).as_posix() for p in images],
                        decisions_left=args.turns-turn+1)
         if args.backend == "astra":
-            text, usage = ask(context, images)
+            if plan:
+                context.update(bindings=plan["bindings"], assets=assets, constraints=rules)
+                text, usage = ask(context, images, system=SYSTEM + LAYOUT)
+            else:
+                text, usage = ask(context, images)
         elif turn <= len(actions):
             text, usage = json.dumps(actions[turn-1]), {}
         else:
@@ -131,7 +173,28 @@ def run(args):
         try:
             action = parse(text.strip())
             if action["action"] == "place":
-                shapes, sizes = validate(action["objects"], bank)
+                proposed = action["objects"]
+                refinement = None
+                if plan:
+                    requested = action.get("constraints", rules or [])
+                    if rules is not None and requested != rules:
+                        raise ValueError("Keep the original layout constraints")
+                    proposed, refinement = team.layout(proposed, bank, field, plan, requested)
+                elif "constraints" in action:
+                    raise ValueError("Traffic constraints require a plan")
+                shapes, sizes = validate(proposed, bank)
+                keys = sorted(o["asset_key"] for o in proposed)
+                if locked is not None and locked != keys:
+                    raise ValueError("Preserve asset identities and counts across revisions")
+                hints = road_hints(road, shapes, sizes, proposed)
+                if not plan:
+                    team.check_extent(hints, 0. if toy else 3.)
+                score = team.impact(proposed, shapes)
+                if score["eis"] < getattr(args, "min_eis", 0.):
+                    raise ValueError("EIS below requested minimum")
+                locked = keys
+                if plan:
+                    rules = requested
             if action["action"] == "accept" and not review:
                 raise ValueError("First submit a valid new placement for review")
         except ValueError as exc:
@@ -144,16 +207,23 @@ def run(args):
         if action["action"] == "stop":
             return record("stopped")
         if action["action"] == "place":
-            current = action["objects"]
+            current = proposed
             trial = out / f"turn-{turn:02d}"
             trial.mkdir()
             save(trial / "proposal.json", current)
-            feedback = dict(scaled_dimensions=sizes, road_hints=road_hints(road, shapes, sizes, current))
+            save(trial / "eis.json", score)
+            feedback = dict(scaled_dimensions=sizes, road_hints=hints, eis=score["eis"])
+            if refinement:
+                save(trial / "initial.json", action["objects"])
+                save(trial / "sclo.json", refinement)
+                feedback["sclo"] = refinement
             if not toy:
                 feedback["placements"] = materialize(args.asset_root, trial, current)
                 run_sim(trial, args)
             draw_map(trial / "map.png", road, shapes)
             images = views(trial)
+            if plan:
+                images.append(base / "semantic.png")
             review = True
             entry["render"] = feedback
             record("review_pending")
@@ -167,6 +237,9 @@ def run(args):
             run_sim(trial, args, drive=True)
             report = json.loads((trial / "drive/rollout.json").read_text())
         summary = assess(report, args.min_clearance)
+        actual = team.impact(current, shapes, report["trajectory"])
+        save(trial / "eis_rollout.json", actual)
+        summary["rollout_eis"] = actual["eis"]
         entry["rollout"] = summary
         if summary["passed"]:
             return record("toy_pass" if toy else "drive_pass")
@@ -186,6 +259,10 @@ def main():
     parser.add_argument("--engine", choices=["toy", "render", "drive"], default="toy")
     parser.add_argument("--prompt", default="Park a van on the right and leave a clear passage.")
     parser.add_argument("--responses", type=Path)
+    parser.add_argument("--plan", type=Path, help="Replay Manager and Editor decisions with SCLO")
+    parser.add_argument("--igac", action="append", type=Path, default=[], help="Approved missing-asset spec")
+    parser.add_argument("--astra-crop", action="store_true", help="Send IGAC reference to Astra for localization")
+    parser.add_argument("--min-eis", type=float, default=0., help="Minimum pre-drive impact score")
     parser.add_argument("--asset-root", type=Path, default=Path("resources/SAM3D_ASSETS"))
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--turns", type=int, default=8)
@@ -193,6 +270,8 @@ def main():
     parser.add_argument("--max-steps", type=int, default=401)
     parser.add_argument("--min-clearance", type=float, default=0.5)
     args = parser.parse_args()
+    if not 0 <= args.min_eis <= 1:
+        parser.error("EIS threshold must be in [0, 1]")
     if not (1 <= args.turns <= 32 and 1 <= args.max_steps <= 401
             and math.isfinite(args.min_clearance) and args.min_clearance >= 0):
         parser.error("Use 1..32 decisions, 1..401 steps and a finite nonnegative clearance")
