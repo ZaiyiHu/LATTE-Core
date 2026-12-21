@@ -29,9 +29,13 @@ Both examples use fixed object poses. UniAD and iLQR compute the trajectory as t
 
 [![Twelve rotating SAM 3D reconstructions, including a van, bench, hydrant, forklift and signal](docs/media/gallery.gif)](https://zaiyihu.github.io/LATTE-ProjectPage/#assets)
 
-**600 Gaussian assets across 60 categories.** The bundled [cone, van and bench](examples/assets/catalog.json) cover both examples.
+**96 selected objects across 21 categories** · [Browse the shortlist](https://huggingface.co/datasets/Zaiyi/LATTE-SAM3D-600/blob/main/resources/SAM3D_600/curated.csv) · [Drive through a work zone](docs/RUN.md#replay-a-work-zone-from-the-shortlist)
+
+The complete archive preserves 600 Gaussian assets across 60 categories, including partial and misclassified reconstructions. The gallery samples the archive at individual scales. Both drives above use the bundled [cone, van and bench](examples/assets/catalog.json).
 
 [Explore 60 objects in 360°](https://zaiyihu.github.io/LATTE-ProjectPage/#assets) · [Get the dataset on Hugging Face](https://huggingface.co/datasets/Zaiyi/LATTE-SAM3D-600) · [Full collection setup](docs/RUN.md#6-optional-full-bank)
+
+[Read the closed-loop checks](docs/VALIDATION.md) for the tested layouts, collision recovery and geometry changes.
 
 ## Quick start
 

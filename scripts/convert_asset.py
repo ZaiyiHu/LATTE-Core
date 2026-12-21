@@ -4,11 +4,11 @@ from pathlib import Path
 
 import numpy as np
 from plyfile import PlyData
-from scipy.spatial.transform import Rotation
+from scripts.asset_geometry import transform_asset
 import torch
 
 
-def convert_ply_to_gs_pth(source, output, uniform_scale):
+def convert_ply_to_gs_pth(source, output, uniform_scale, yaw_rad=0.0):
     vertex = PlyData.read(source)["vertex"]
     props = set(vertex.data.dtype.names)
     n = len(vertex.data)
@@ -20,8 +20,6 @@ def convert_ply_to_gs_pth(source, output, uniform_scale):
     if not {"x", "y", "z"} <= props or not n:
         raise ValueError("Empty PLY or missing positions")
     xyz = fields("xyz")
-    basis = Rotation.from_euler("x", -90, degrees=True).as_matrix()
-    xyz = (basis @ (xyz - xyz.mean(axis=0)).T).T * uniform_scale
     dc = fields([f"f_dc_{i}" for i in range(3)])[:, None, :]
     rest = fields([f"f_rest_{i}" for i in range(45)]).reshape(n, 3, 15).transpose(0, 2, 1)
     names = [f"semantic_{i}" for i in range(20)]
@@ -33,6 +31,7 @@ def convert_ply_to_gs_pth(source, output, uniform_scale):
     rotation = fields([f"rot_{i}" for i in range(4)])
     if "rot_0" not in props:
         rotation[:, 0] = 1
+    xyz, rotation = transform_asset(xyz, rotation, uniform_scale, yaw_rad)
     opacity = fields(["opacity"], .5)
     arrays = [xyz, dc, rest, semantics, radii, rotation, opacity]
     tensors = [torch.as_tensor(a, dtype=torch.float32).contiguous() for a in arrays]

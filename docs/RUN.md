@@ -108,7 +108,7 @@ Each command should exit successfully. Verify `run/history.json` and `run/turn-0
 
 ## 4. Test collision recovery
 
-This optional test uses the original eight-cone recovery example. Install the bundled objects once into `resources/SAM3D_ASSETS/` for commands that use the shared bank. Skip the installation if all three converted objects are already present. Existing directories are protected against replacement.
+This optional test uses the original eight-cone recovery example. Install the bundled objects once into `resources/SAM3D_ASSETS/` for commands that use the shared bank. Reuse converted objects only if built with this version and catalog. Keep older outputs separate. Existing directories are protected against replacement.
 
 ```bash
 python -m scripts.install_sam3d_bank
@@ -127,22 +127,62 @@ Expect a deliberate first collision, `replan_required` and finally `drive_pass` 
 
 ## 6. Optional full bank
 
-The [600-object bank on Hugging Face](https://huggingface.co/datasets/Zaiyi/LATTE-SAM3D-600) is optional. From the repository root, use the Hugging Face CLI with an account that has access to the dataset. Sign in with `hf auth login` if needed.
+The [full archive](https://huggingface.co/datasets/Zaiyi/LATTE-SAM3D-600) retains all 600 reconstructions. The [shortlist](https://huggingface.co/datasets/Zaiyi/LATTE-SAM3D-600/blob/main/resources/SAM3D_600/curated.csv) covers 21 categories. See the [data guide](https://huggingface.co/datasets/Zaiyi/LATTE-SAM3D-600/blob/main/resources/SAM3D_600/README.md) for orientation, scale and screening notes.
+
+Use Bash from the LATTE Core root with the simulator environment active and the [Hugging Face CLI](https://huggingface.co/docs/huggingface_hub/guides/cli) installed. Run `hf auth login` if access requires authentication. Use a fresh output directory when upgrading. Previously converted checkpoints retain their original rotations and origins.
+
+### Download the 96 selected objects
+
+The selected PLYs require about 2.20 GB. Conversion adds 10.20 GB. The installer checks each selected PLY against its catalog hash.
+
+```bash
+repo=Zaiyi/LATTE-SAM3D-600
+bank=resources/SAM3D_600
+hf download "$repo" "$bank/catalog.json" "$bank/curated_paths.txt" --repo-type dataset --local-dir .
+mapfile -t paths < "$bank/curated_paths.txt"
+hf download "$repo" "${paths[@]}" --repo-type dataset --local-dir .
+python -m scripts.install_sam3d_bank --bank "$bank" --verify-only
+python -m scripts.install_sam3d_bank --bank "$bank" --target resources/SAM3D_CURATED
+```
+
+Expect `Selected 96 of 600 assets.` Pass `--asset-root resources/SAM3D_CURATED` to `agents.autoplan`. The two bundled drives work without this download.
+
+### Inspect the complete archive
 
 ```bash
 hf download Zaiyi/LATTE-SAM3D-600 --repo-type dataset \
   --include "resources/SAM3D_600/*" --local-dir .
+sha256sum -c resources/SAM3D_600/SHA256SUMS.txt
+python -m scripts.install_sam3d_bank --bank resources/SAM3D_600 --selection original --dry-run
+python -m scripts.install_sam3d_bank --bank resources/SAM3D_600 --include-rejected --dry-run
 ```
 
-If you already have `LATTE-SAM3D-600-Core-v3.zip`, extract it at the repository root instead. For a split archive, extract the index and all twelve parts there. The catalog-only ZIP supports only the dry run. Allow about 13.69 GB for the full archive after extraction and another 46.39 GB for the retained runtime bank.
+The complete download takes about 13.69 GB. The historical filter selects 405 objects across 54 categories. `--include-rejected` selects all 600 for inspection. Replace `--dry-run` with `--target` and a fresh directory to convert either set. Allow about 46.4 GB or 63.6 GB respectively for converted data. Explicit `--ids` overrides the shortlist. IDs outside the historical filter also need `--include-rejected`.
+
+### Replay a work zone from the shortlist
+
+After the 96-object installation, run the following command in the same shell as the bundled drives. It uses an additional reflective drum and a safety fence from the dataset.
 
 ```bash
-sha256sum -c resources/SAM3D_600/SHA256SUMS.txt
-python -m scripts.install_sam3d_bank --bank resources/SAM3D_600 --dry-run
-python -m scripts.install_sam3d_bank --bank resources/SAM3D_600 --target resources/SAM3D_FULL
+CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m agents.autoplan --backend replay \
+  --engine drive --ad-cuda "$POLICY_GPU" --asset-root resources/SAM3D_CURATED \
+  --responses examples/workzone_review.json --out outputs/workzone \
+  --prompt "Protect a parked van with drums and a safety fence."
 ```
 
-Expect 405 selected entries out of 600. Use `--asset-root resources/SAM3D_FULL` with `agents.autoplan` to select that bank. Without `--bank` the installer selects only the three bundled objects. The two reproduction presets always use the bundled inputs.
+For a smaller installation, download only the catalog and the three PLYs listed below. Stay in the repository root and choose unused target and output names.
+
+```bash
+bank=resources/SAM3D_600
+hf download Zaiyi/LATTE-SAM3D-600 "$bank/catalog.json" \
+  "$bank/barrel/barrel_0001/splat.ply" \
+  "$bank/road_work_barrier_fence/road_work_barrier_fence_0007/splat.ply" \
+  "$bank/delivery_van/delivery_van_0000/splat.ply" --repo-type dataset --local-dir .
+python -m scripts.install_sam3d_bank --bank "$bank" --target resources/SAM3D_WORKZONE \
+  --ids barrel_0001 road_work_barrier_fence_0007 delivery_van_0000
+```
+
+In the replay command, change the asset root to `resources/SAM3D_WORKZONE`. Look for `drive_pass`, then inspect `outputs/workzone/turn-01/drive/rollout.json`.
 
 ## 7. Use Astra
 
@@ -168,7 +208,7 @@ A live run can send the prompt, asset IDs and dimensions, road estimates, camera
 3. [The renderer](../sim/renderer.py) produces a preview. The reviewer can revise, accept or stop. Road margins and long-axis angles are estimates. Use the camera to disambiguate front and rear.
 4. [The simulator](../sim/run.py) restarts UniAD from the initial pose for each accepted drive. A collision, route deviation, low clearance or step limit prompts another layout. Replanning changes object placement between drives. UniAD and iLQR control the vehicle throughout.
 
-Each proposal replaces the full object list. Coordinates are world metres, X right and Z forward. Yaw is in radians. Local dimensions follow X span, Z span and height. The uniform scale is relative to the original object. Positive `lift_m` raises the object from estimated contact. See the [van](../examples/van_review.json), [bench](../examples/bench_review.json) and [collision recovery](../examples/cones_recovery.json) decisions. A prior `history.json` can also be used with `--responses`. Scripted choices and online model choices can produce different results.
+Each proposal replaces the full object list. Coordinates are world metres, X right and Z forward. Yaw is in radians. Local dimensions follow X span, Z span and height. The uniform scale is relative to the calibrated runtime object. Positive `lift_m` raises the object from estimated contact. See the [van](../examples/van_review.json), [bench](../examples/bench_review.json) and [collision recovery](../examples/cones_recovery.json) decisions. A prior `history.json` can also be used with `--responses`. Scripted choices and online model choices can produce different results.
 
 ## 8. CPU environment and tests
 

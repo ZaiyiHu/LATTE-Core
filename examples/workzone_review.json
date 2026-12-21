@@ -1,0 +1,92 @@
+[
+  {
+    "action": "place",
+    "reason": "Use a line of reflective drums and one safety fence to protect a parked delivery van.",
+    "objects": [
+      {
+        "asset_key": "delivery_van_0000",
+        "x": 0.43,
+        "z": 31,
+        "yaw": -1.405,
+        "scale": 1.0,
+        "lift_m": 0.095
+      },
+      {
+        "asset_key": "road_work_barrier_fence_0007",
+        "x": 3.49,
+        "z": 24,
+        "yaw": -1.42,
+        "scale": 1.0,
+        "lift_m": 0.015
+      },
+      {
+        "asset_key": "barrel_0001",
+        "x": 2.48,
+        "z": 18.5,
+        "yaw": 0,
+        "scale": 1,
+        "lift_m": 0
+      },
+      {
+        "asset_key": "barrel_0001",
+        "x": 2.24,
+        "z": 20.3,
+        "yaw": 0,
+        "scale": 1,
+        "lift_m": 0
+      },
+      {
+        "asset_key": "barrel_0001",
+        "x": 1.96,
+        "z": 22.1,
+        "yaw": 0,
+        "scale": 1,
+        "lift_m": 0
+      },
+      {
+        "asset_key": "barrel_0001",
+        "x": 1.67,
+        "z": 23.9,
+        "yaw": 0,
+        "scale": 1,
+        "lift_m": 0
+      },
+      {
+        "asset_key": "barrel_0001",
+        "x": 1.38,
+        "z": 25.7,
+        "yaw": 0,
+        "scale": 1,
+        "lift_m": 0
+      },
+      {
+        "asset_key": "barrel_0001",
+        "x": 1.05,
+        "z": 27.45,
+        "yaw": 0,
+        "scale": 1,
+        "lift_m": 0
+      },
+      {
+        "asset_key": "barrel_0001",
+        "x": -0.22,
+        "z": 34.7,
+        "yaw": 0,
+        "scale": 1,
+        "lift_m": 0
+      },
+      {
+        "asset_key": "barrel_0001",
+        "x": -0.83,
+        "z": 37.4,
+        "yaw": 0,
+        "scale": 1,
+        "lift_m": 0
+      }
+    ]
+  },
+  {
+    "action": "accept",
+    "reason": "Run the fixed layout through the simulator."
+  }
+]

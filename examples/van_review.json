@@ -6,8 +6,8 @@
   },
   {
     "action": "place",
-    "reason": "Align the long X axis with the street. Enlarge the van, adjust ground contact and move it farther along the right edge.",
-    "objects": [{"asset_key":"delivery_van_0000","x":0.43,"z":31,"yaw":-1.405,"scale":1.58,"lift_m":0.095}]
+    "reason": "Align the long X axis with the street. Adjust ground contact and move it farther along the right edge.",
+    "objects": [{"asset_key":"delivery_van_0000","x":0.43,"z":31,"yaw":-1.405,"scale":1.0,"lift_m":0.095}]
   },
   {"action":"accept","reason":"Review the revised van in the simulator and test passage if driving is enabled."}
 ]

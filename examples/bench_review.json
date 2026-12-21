@@ -6,8 +6,8 @@
   },
   {
     "action": "place",
-    "reason": "Align the seat with the curb, enlarge the bench and tune ground contact.",
-    "objects": [{"asset_key":"street_bench_0000","x":3.49,"z":24,"yaw":-1.42,"scale":1.12,"lift_m":0.09}]
+    "reason": "Align the seat with the curb, then tune ground contact.",
+    "objects": [{"asset_key":"street_bench_0000","x":3.49,"z":24,"yaw":-1.42,"scale":1.0,"lift_m":0.09}]
   },
   {"action":"accept","reason":"Inspect the bench and test the adjacent passage if driving is enabled."}
 ]

@@ -31,8 +31,8 @@ def test_bundled_assets():
 
 def test_example_footprints():
     bank = {"traffic_cone_0000": [.596, .603, .801],
-            "delivery_van_0000": [2.989, 1.184, 1.322],
-            "street_bench_0000": [1.444, .628, .784]}
+            "delivery_van_0000": [4.723, 1.868, 2.088],
+            "street_bench_0000": [1.617, .695, .878]}
     for name in PROMPTS:
         validate(layout(name), bank)
 

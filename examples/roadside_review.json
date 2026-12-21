@@ -3,8 +3,8 @@
     "action": "place",
     "reason": "Use a short cone taper to mark a parked van on the right. Keep the bench near the curb and the through lane clear.",
     "objects": [
-      {"asset_key": "delivery_van_0000", "x": 0.43, "z": 31, "yaw": -1.405, "scale": 1.58, "lift_m": 0.095},
-      {"asset_key": "street_bench_0000", "x": 3.49, "z": 24, "yaw": -1.42, "scale": 1.12, "lift_m": 0.09},
+      {"asset_key": "delivery_van_0000", "x": 0.43, "z": 31, "yaw": -1.405, "scale": 1.0, "lift_m": 0.095},
+      {"asset_key": "street_bench_0000", "x": 3.49, "z": 24, "yaw": -1.42, "scale": 1.0, "lift_m": 0.09},
       {"asset_key": "traffic_cone_0000", "x": 2.48, "z": 18.5, "yaw": 0, "scale": 1, "lift_m": 0},
       {"asset_key": "traffic_cone_0000", "x": 2.24, "z": 20.3, "yaw": 0, "scale": 1, "lift_m": 0},
       {"asset_key": "traffic_cone_0000", "x": 1.96, "z": 22.1, "yaw": 0, "scale": 1, "lift_m": 0},

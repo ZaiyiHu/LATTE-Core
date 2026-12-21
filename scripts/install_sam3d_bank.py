@@ -8,7 +8,7 @@ from pathlib import Path
 import tempfile
 
 
-def select(rows, ids, include_rejected=False):
+def select(rows, ids, include_rejected=False, selection="curated"):
     wanted = set(ids)
     found = set()
     chosen = []
@@ -21,6 +21,8 @@ def select(rows, ids, include_rejected=False):
         found.add(key)
         if wanted and key not in wanted:
             continue
+        if not wanted and not include_rejected and selection == "curated" and not row.get("curated", row["usable"]):
+            continue
         if row["usable"] == 1:
             scale = float(row["uniform_scale"])
             if not math.isfinite(scale) or scale <= 0:
@@ -29,6 +31,8 @@ def select(rows, ids, include_rejected=False):
             if key in wanted:
                 raise ValueError(f"{key} did not pass manual filtering. Use --include-rejected to opt in.")
             continue
+        if not math.isfinite(float(row.get("yaw_rad", 0))):
+            raise ValueError(f"Invalid yaw: {key}")
         chosen.append(row)
     if wanted - found:
         raise ValueError(f"Unknown IDs: {sorted(wanted - found)}")
@@ -58,7 +62,8 @@ def convert(row, bank, target):
     with tempfile.TemporaryDirectory(dir=target) as temp:
         folder = Path(temp) / key
         folder.mkdir()
-        convert_ply_to_gs_pth(src, folder, uniform_scale=float(row["uniform_scale"] or 1.0))
+        convert_ply_to_gs_pth(src, folder, uniform_scale=float(row["uniform_scale"] or 1.0),
+                              yaw_rad=float(row.get("yaw_rad", 0)))
         values = json.loads((folder / "wlh.json").read_text())
         if len(values) != 3 or not all(math.isfinite(v) and v > 0 for v in values):
             raise ValueError(f"Invalid dimensions: {key}")
@@ -71,13 +76,16 @@ def main():
                         help="Indexed PLY bank. Defaults to the three bundled examples.")
     parser.add_argument("--target", type=Path, default=Path("resources/SAM3D_ASSETS"))
     parser.add_argument("--ids", nargs="+", default=[])
-    parser.add_argument("--include-rejected", action="store_true")
+    parser.add_argument("--selection", choices=("curated", "original"), default="curated",
+                        help="Default to the shortlist, or use the original manual filter")
+    parser.add_argument("--include-rejected", action="store_true",
+                        help="Select all rows including inspection-only objects, optionally restricted by --ids")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--verify-only", action="store_true",
                         help="Read selected PLYs and check sizes and available SHA-256 hashes.")
     args = parser.parse_args()
     rows = json.loads((args.bank / "catalog.json").read_text(encoding="utf-8"))
-    chosen = select(rows, args.ids, args.include_rejected)
+    chosen = select(rows, args.ids, args.include_rejected, args.selection)
     print(f"Selected {len(chosen)} of {len(rows)} assets.")
     if args.verify_only:
         for row in chosen:
