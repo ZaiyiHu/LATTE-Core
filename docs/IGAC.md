@@ -20,6 +20,26 @@ python -m pip install sentence-transformers==5.2.2 transformers==4.57.6
 python -m pip check
 ```
 
+### Preload the reconstruction backbones
+
+The pinned pipeline also calls [MoGe](https://huggingface.co/Ruicheng/moge-vitl) and [DINOv2 ViT-L/14 with registers](https://github.com/facebookresearch/dinov2/tree/7764ea0f912e53c92e82eb78a2a1631e92725fc8). On a machine with restricted network access, cache the MoGe snapshot and prepare DINOv2 before running SAM 3D. Set absolute paths so that the separate worker can change directories. Skip the download commands for existing installations.
+
+```bash
+export DINOV2_ROOT="$PWD/external/dinov2"
+export TORCH_HOME="$PWD/resources/torch"
+git clone https://github.com/facebookresearch/dinov2.git "$DINOV2_ROOT"
+git -C "$DINOV2_ROOT" checkout 7764ea0f912e53c92e82eb78a2a1631e92725fc8
+mkdir -p "$TORCH_HOME/hub/checkpoints"
+curl -fL https://dl.fbaipublicfiles.com/dinov2/dinov2_vitl14/dinov2_vitl14_reg4_pretrain.pth \
+  -o "$TORCH_HOME/hub/checkpoints/dinov2_vitl14_reg4_pretrain.pth"
+echo "36e4deffbaef061a2576705b0c36f93621e2ae20bf6274694821b0b492551b51  $TORCH_HOME/hub/checkpoints/dinov2_vitl14_reg4_pretrain.pth" | sha256sum -c -
+hf download Ruicheng/moge-vitl
+```
+
+With `DINOV2_ROOT` set, the lift worker loads DINO from the local checkout. An offline Hugging Face cache alone does not configure Torch Hub. For shared systems, `LATTE_IGAC_GPU_FRACTION` optionally caps each worker's PyTorch allocator as a fraction of total device memory.
+
+By default the worker stores inactive modules in host RAM and moves the depth, shape, appearance and decoding stages onto the GPU in sequence. Allow additional host memory and transfer time. With enough free VRAM, set `export LATTE_IGAC_OFFLOAD=0` before step 3 to keep the models on the GPU. Both modes target the pinned SAM 3D revision and decode only Gaussian splats. LATTE does not use the mesh or mesh-based pose refinement.
+
 ## 2. Choose references
 
 Start with a clear photo you can use. For optional web discovery, the command below queries Wikimedia Commons and lists candidate source pages. It sends the query to Commons. Inspect the source, permissions and object quality before choosing a photo. Add `--fetch` with a fresh output folder to save candidates locally.
@@ -69,4 +89,15 @@ CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m agents.autoplan --backend replay --eng
   --prompt "Place four spaced cones on the right side of the road." --out outputs/custom-drive
 ```
 
-To run construction inside the Scene Editor, use a fresh bank, skip step 3 and add `--igac resources/references/cone.json` to this command. Create `outputs/` first if necessary. Repeat `--igac` for additional missing categories. Only explicitly supplied specs can trigger a build. With `--backend astra`, omit the transcript files to let the three agents make the decisions. A change in shape or heading may require a revised proposal.
+## 5. Let the Scene Editor fill an empty bank
+
+For a separate integration test, start with a new bank. This command uses the plan and review files from step 4 and stops after rendering. It runs reconstruction again. Expect `Registered traffic_cone_9000` followed by `render_approved`.
+
+```bash
+CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m agents.autoplan --backend replay --engine render \
+  --asset-root resources/EMPTY_BANK --igac resources/references/cone.json \
+  --plan outputs/custom-plan.json --responses outputs/custom-review.json \
+  --prompt "Place four spaced cones on the right side of the road." --out outputs/editor-build
+```
+
+Repeat `--igac` for additional missing categories. Only explicitly supplied specs can trigger a build. With `--backend astra`, omit the transcript files to let the three agents make the decisions. A change in shape or heading may require a revised proposal.

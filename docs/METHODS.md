@@ -39,11 +39,11 @@ python -m scripts.check_rollout outputs/four-drive/turn-01
 
 | Paper stage | v4 implementation | Inspect |
 | --- | --- | --- |
-| $3.1 Manager | Parse intent into ordered category, quantity and semantic region groups | [Role contracts](../agents/team.py), `plan.json` |
-| $3.1 Scene Editor | Bind an asset ID to each slot. Request IGAC for missing categories with a supplied reference spec | [Registry](../scripts/install_sam3d_bank.py), `asset.json` |
-| $3.2 IGAC | Candidate retrieval, crop and prompt localization, SAM 3 mask, SAM 3D Gaussian reconstruction, calibration | [Image workflow](IGAC.md) |
-| $3.1 Layout | Propose positions, rotation, scale, lift and relations from the camera mosaic and semantic BEV | [Planner](../agents/autoplan.py), `initial.json` |
-| $3.3 SCLO | Optimize the full proposal and check footprint validity before rendering | [Solver](../agents/sclo.py), [traffic DSL](../agents/traffic_dsl.py) |
+| Section 3.1 Manager | Parse intent into ordered category, quantity and semantic region groups | [Role contracts](../agents/team.py), `plan.json` |
+| Section 3.1 Scene Editor | Bind an asset ID to each slot. Request IGAC for missing categories with a supplied reference spec | [Registry](../scripts/install_sam3d_bank.py), `asset.json` |
+| Section 3.2 IGAC | Candidate retrieval, crop and prompt localization, SAM 3 mask, SAM 3D Gaussian reconstruction, calibration | [Image workflow](IGAC.md) |
+| Section 3.1 Layout | Propose positions, rotation, scale, lift and relations from the camera mosaic and semantic BEV | [Planner](../agents/autoplan.py), `initial.json` |
+| Section 3.3 SCLO | Optimize the full proposal and check footprint validity before rendering | [Solver](../agents/sclo.py), [traffic DSL](../agents/traffic_dsl.py) |
 | Rollout | Review, drive, score and replan from the initial pose on failure | [Simulation](../sim/run.py), [EIS](../latte_eval/eis.py) |
 
 The research tree used `manager_agent.py`, `scene_editor_agent.py` and the layout task runner. The release separates these roles within a shared Responses client. The original traffic DSL and pose kernels were ported from `traffic_dsl.py` and `scripts/test_diff_layout_opt.py`. Network clients, role prompts, rendering adapters and orchestration were rebuilt for this smaller distribution. The examples cover one Waymo scene. The paper's multi-dataset experiments and aggregate tables require additional inputs and evaluation runs.

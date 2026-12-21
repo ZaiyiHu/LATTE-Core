@@ -148,6 +148,10 @@ def test_turn_recheck_detects_between_step_contact(tmp_path):
     save(tmp_path / "drive/rollout.json", report)
     assert check(tmp_path, subdivisions=1)["passed"]
     assert not check(tmp_path)["passed"]
+    for change in ({"steps": 2}, {"collision_steps": [1]}, {"min_clearance_m": 4.}):
+        save(tmp_path / "drive/rollout.json", dict(report, **change))
+        with pytest.raises(ValueError):
+            check(tmp_path)
 
 
 def test_cpu_sclo_replay(tmp_path):
@@ -160,3 +164,39 @@ def test_cpu_sclo_replay(tmp_path):
     assert autoplan.run(args) == "toy_pass"
     assert (args.out/"turn-01/proposal.json").read_bytes() == (
         tmp_path/"first/turn-01/proposal.json").read_bytes()
+
+
+def test_lift_offloads_each_stage_even_on_failure(monkeypatch):
+    torch = pytest.importorskip("torch")
+    from scripts.igac_worker import stage_models
+    monkeypatch.setattr(torch.cuda, "empty_cache", lambda: None)
+    active = set()
+
+    class Unit:
+        def __init__(self, name):
+            self.name = name
+
+        def to(self, device):
+            assert device == "cuda"
+            active.add(self.name)
+
+        def cpu(self):
+            active.remove(self.name)
+
+    def fail():
+        assert active == {"slat_generator", "slat_condition_embedder"}
+        raise ValueError("bad input")
+
+    pipe = SimpleNamespace(
+        device="cuda", depth_model=SimpleNamespace(model=Unit("depth")),
+        models={k: Unit(k) for k in ("ss_generator", "ss_decoder", "slat_generator", "slat_decoder_gs")},
+        condition_embedders={k: Unit(k) for k in ("ss_condition_embedder", "slat_condition_embedder")},
+        compute_pointmap=active.copy, sample_sparse_structure=active.copy,
+        sample_slat=fail, decode_slat=active.copy)
+    stage_models(pipe)
+    assert pipe.compute_pointmap() == {"depth"}
+    assert pipe.sample_sparse_structure() == {"ss_generator", "ss_decoder", "ss_condition_embedder"}
+    with pytest.raises(ValueError, match="bad input"):
+        pipe.sample_slat()
+    assert pipe.decode_slat() == {"slat_decoder_gs"}
+    assert not active

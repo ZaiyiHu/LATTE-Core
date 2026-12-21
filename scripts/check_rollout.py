@@ -14,6 +14,14 @@ def check(turn, minimum=.5, subdivisions=10):
     if not math.isfinite(minimum) or minimum < 0 or not 1 <= subdivisions <= 100:
         raise ValueError("Invalid clearance threshold or interpolation count")
     report = read("drive/rollout.json")
+    trace = report["trajectory"]
+    if not trace or len(trace) != report["steps"]:
+        raise ValueError("Empty or truncated trajectory")
+    if report["collision_steps"] != [t["step"] for t in trace if t["collision"]]:
+        raise ValueError("Inconsistent collision log")
+    if not math.isclose(report["min_clearance_m"], min(t["clearance_m"] for t in trace),
+                        abs_tol=1e-5):
+        raise ValueError("Inconsistent minimum clearance")
     boxes = []
     for obj in read("placements.json"):
         key = obj["asset_key"]
@@ -25,7 +33,7 @@ def check(turn, minimum=.5, subdivisions=10):
         raise ValueError("No foreground objects")
     prev = dict(x=0., z=10., yaw=0.)
     nearest = math.inf
-    for index, pose in enumerate(report["trajectory"], 1):
+    for index, pose in enumerate(trace, 1):
         if pose["step"] != index:
             raise ValueError("Out-of-order pose")
         for j in range(0 if index == 1 else 1, subdivisions+1):
