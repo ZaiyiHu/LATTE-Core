@@ -6,7 +6,7 @@ import math
 from pathlib import Path
 
 from agents import astra_api
-from agents import surface, team
+from agents import surface, team, visual_review
 from agents.scene_trials import (assess, catalog, critical_frame, draw_map, materialize,
                                  road_hints, road_samples, run_sim, save, toy_drive, validate)
 
@@ -44,10 +44,16 @@ point_towards (src,dst), align_with_lane (target, lane_id forward = world +Z),
 keep_clear (region_id ego_corridor, targets),
 and in_region (target,region_id). Give each a unique id. Omit constraints on revisions.
 Direction rules use the calibrated facing at yaw zero. Omit them for unknown or unconstrained axes.
-For front_-X use yaw -pi/2 for forward. Keep motion absent for static objects. For a moving
+Use heading_deg instead of yaw for calibrated static and constant-speed objects.
+It is a world direction independent of the model. Forward is 0, left +90, right -90,
+toward the ego 180. For unmarked props supply yaw. Omit both for waypoint followers.
+Never add a forward lane rule for crossing or approaching traffic.
+Keep motion absent for static objects. For a moving
 binding add "motion":{"type":"constant","speed_mps":1,"duration_s":4} or
 "motion":{"type":"waypoints","speed_mps":1,"waypoints":[[1,20],[1,24]]} as requested.
-SCLO refines starting positions and headings. Review against the original prompt."""
+SCLO preserves travel directions and translates paths with their starts. Check the forecast,
+arrow directions, left/right order and stopping times before accepting. Revise the full
+placement for visual errors, including position, scale and lift. Respect the original prompt."""
 
 
 def demo():
@@ -94,6 +100,7 @@ def run(args):
     if args.backend == "demo" and not toy:
         raise ValueError("The scripted demo needs --engine toy")
     actions = demo()
+    reviews = {}
     transcript = None
     if args.backend == "replay":
         if not args.responses:
@@ -101,7 +108,9 @@ def run(args):
         actions = json.loads(args.responses.read_text(encoding="utf-8"))
         if isinstance(actions, dict) and isinstance(actions.get("turns"), list):
             transcript = actions.get("plan")
-            actions = [item["decision"] for item in actions["turns"] if "decision" in item]
+            accepted = [item for item in actions["turns"] if "decision" in item]
+            reviews = {i: t["scene_review"] for i, t in enumerate(accepted, 1) if "scene_review" in t}
+            actions = [item["decision"] for item in accepted]
         if not isinstance(actions, list):
             raise ValueError("Replay file must contain an array of decisions")
     use_team = bool(getattr(args, "plan", None) or transcript or (not toy and args.backend == "astra"))
@@ -140,6 +149,7 @@ def run(args):
         run_sim(base, args)
         road = road_samples(base / "view")
     save(out / "ground.json", road)
+    dt = .25 if toy else json.loads((base / "view/dt.json").read_text())
     draw_map(base / "map.png", road, [])
 
     def views(folder):
@@ -195,12 +205,16 @@ def run(args):
                     requested = action.get("constraints", rules or [])
                     if rules is not None and requested != rules:
                         raise ValueError("Keep the original layout constraints")
-                    proposed, refinement = team.layout(proposed, bank, field, plan, requested, assets)
+                    proposed, refinement = team.layout(proposed, bank, field, plan, requested, assets,
+                                                       dt=dt, require_heading=args.backend == "astra")
                 elif "constraints" in action:
                     raise ValueError("Traffic constraints require a plan")
                 shapes, sizes = validate(proposed, bank)
                 if any("motion" in o for o in proposed) and (toy or not plan):
                     raise ValueError("Motion requires a team plan and the render or drive engine")
+                forecast = visual_review.motion_evidence([
+                    dict(o, id=i, facing=assets[o["asset_key"]]["facing"])
+                    for i, o in enumerate(proposed, 1) if "motion" in o], dt)
                 keys = sorted(o["asset_key"] for o in proposed)
                 if locked is not None and locked != keys:
                     raise ValueError("Preserve asset identities and counts across revisions")
@@ -236,7 +250,9 @@ def run(args):
                 save(trial / "sclo.json", refinement)
                 feedback["sclo"] = refinement
             if not toy:
-                feedback["placements"] = materialize(args.asset_root, trial, current)
+                feedback["forecast"] = forecast
+                placements = materialize(args.asset_root, trial, current, assets)
+                feedback["placements"] = placements
                 run_sim(trial, args)
             draw_map(trial / "map.png", road, shapes, current,
                      refinement["heading_rad"] if refinement else None)
@@ -261,6 +277,14 @@ def run(args):
             recheck = check(trial, args.min_clearance)
             save(trial / "recheck.json", recheck)
             summary.update(passed=recheck["passed"], interpolated_min_m=recheck["interpolated_min_m"])
+            try:
+                observed = visual_review.motion_evidence(placements, dt, report["trajectory"])
+            except (ValueError, KeyError) as exc:
+                entry["error"] = str(exc)
+                record("motion_check_failed")
+                raise
+            summary["observed"] = observed
+            save(trial / "motion.json", dict(dt=dt, forecast=forecast, observed=observed))
         if not any("motion" in o for o in current):
             actual = team.impact(current, shapes, report["trajectory"])
             save(trial / "eis_rollout.json", actual)
@@ -269,6 +293,31 @@ def run(args):
         if goal == "scene":
             print("Policy event", summary["event"], flush=True)
             log["policy_event"] = summary["event"]
+            if not toy and (args.backend == "astra" or turn in reviews):
+                try:
+                    evidence = [trial / "map.png", *visual_review.frames(trial, report)]
+                    audit = dict(prompt=args.prompt, objects=current, assets=assets,
+                                 expected=forecast, observed=observed, policy_event=summary["event"],
+                                 dt=dt, images=[p.name for p in evidence])
+                    save(trial / "review_input.json", audit)
+                    if args.backend == "astra":
+                        attempts = entry["review_attempts"] = []
+                        result = team.role(ask, visual_review.REVIEW, audit, evidence,
+                                           visual_review.verdict, attempts)
+                    else:
+                        result = reviews[turn]
+                        visual_review.verdict(result)
+                    entry["scene_review"] = result
+                    save(trial / "scene_review.json", dict(result, source=args.backend))
+                except (ValueError, RuntimeError) as exc:
+                    entry["error"] = str(exc)
+                    record("review_failed")
+                    raise
+                if result["verdict"] == "revise":
+                    images, review = evidence, False
+                    feedback = dict(scene_review=result, instruction="Correct the scene and place again.")
+                    record("replan_required")
+                    continue
             if summary["event"] in ("complete", "foreground_collision", "background_collision",
                                      "route_deviation", "collision"):
                 return record("scene_evaluated")
@@ -290,7 +339,7 @@ def main():
     parser.add_argument("--backend", choices=["demo", "replay", "astra"], default="demo")
     parser.add_argument("--engine", choices=["toy", "render", "drive"], default="toy")
     parser.add_argument("--goal", choices=["scene", "passage"],
-                        help="Evaluate the accepted scene once (GPU default), or replan for passage (toy default)")
+                        help="Check prompt fidelity (GPU default) or replan for passage (toy default)")
     parser.add_argument("--prompt", default="Park a van on the right and leave a clear passage.")
     parser.add_argument("--responses", type=Path)
     parser.add_argument("--plan", type=Path, help="Replay Manager and Editor decisions with SCLO")

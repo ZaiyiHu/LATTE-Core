@@ -85,7 +85,7 @@ def variant(source, dest, factor):
     return bottom
 
 
-def materialize(root, trial, objects):
+def materialize(root, trial, objects, assets=None):
     placements, variants = [], {}
     for i, obj in enumerate(objects, 1):
         key, scale = obj["asset_key"], obj["scale"]
@@ -98,7 +98,8 @@ def materialize(root, trial, objects):
                                yaw=obj["yaw"], y=bottom - 0.025 - obj["lift_m"]))
         if "motion" in obj:
             from sim.motion import validate_motion
-            facing = json.loads((root / key / "asset.json").read_text()).get("facing_at_yaw_zero")
+            facing = (assets[key]["facing"] if assets is not None else
+                      json.loads((root / key / "asset.json").read_text()).get("facing_at_yaw_zero"))
             validate_motion(obj["motion"], facing)
             placements[-1].update(facing=facing, motion=obj["motion"])
     save(trial / "placements.json", placements)

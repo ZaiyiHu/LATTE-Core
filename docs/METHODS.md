@@ -18,7 +18,7 @@ Open `outputs/four/turn-01/`. Compare `initial.json` and `proposal.json`. The fi
 
 ## Run SCLO in HUGSIM
 
-Complete [steps 1 and 2](RUN.md#1-install-the-two-environments) and activate the simulator environment. Install the bundled bank once in a fresh directory. Re-running the v4.1 installer verifies existing conversion receipts.
+Complete [steps 1 and 2](RUN.md#1-install-the-two-environments) and activate the simulator environment. Install the bundled bank once in a fresh directory. Re-running the installer verifies existing conversion receipts.
 
 ```bash
 python -m scripts.install_sam3d_bank
@@ -62,13 +62,15 @@ The optimizer updates X, Z and normalized sine/cosine pairs with Adam for up to 
 - **Region** averages semantic support over a 5 × 5 footprint grid. A distance field supplies gradients away from the labeled cells.
 - **Relations** combine weighted `spacing`, `keep_clear`, `in_region`, `near_edge`, `align_with_lane`, `align_with` and `point_towards` terms. See [the schemas](../agents/traffic_dsl.py). IDs `o1`, `o2` and so on follow assignment order. Direction rules use calibrated front, travel or seat axes. The forward reference and ego corridor are fixed in the initial ego frame. Spacing parameters belong under `params`. Unknown or misplaced fields trigger feedback.
 
-The weights are 10, 5, 10 and 5, plus unit weight on the distance term. Return the lowest-cost iterate. The planner rejects overlap, out-of-bounds footprints and mean target support below 0.5 for any object. Relations are soft. Inspect their residuals before accepting an edit. Revisions keep the object bindings and the first valid rule set.
+The weights are 10, 5, 10 and 5, plus unit weight on the distance term. The planner checks the lowest-cost iterate for overlap, out-of-bounds footprints, mean target support below 0.5 and conflicting direction rules. Other relations remain soft. Revisions keep the object bindings and the first valid rule set.
 
-`eis.json` measures impact along the initial straight reference. For static layouts, `eis_rollout.json` uses the recorded trajectory. Moving objects receive only the initial EIS diagnostic. Visibility uses planar rays against other inserted objects. Use `--min-eis` to require a minimum pre-drive score. The default of zero leaves this metric diagnostic. Use `--goal scene` to evaluate a requested scene once, or `--goal passage` to require route completion, zero sampled collisions and the requested clearance.
+`eis.json` measures impact along the initial straight reference. For static layouts, `eis_rollout.json` uses the recorded trajectory. Moving objects receive only the initial EIS diagnostic. Visibility uses planar rays against other inserted objects. Use `--min-eis` to require a minimum pre-drive score. The default of zero leaves this metric diagnostic. Use `--goal scene` to review fidelity to the prompt, or `--goal passage` to require route completion, zero sampled collisions and the requested clearance.
 
 ## Directions and motion
 
 The catalog states the facing **after conversion at placement yaw zero**. A positive heading turns from world +Z toward −X. [Heading conversion](../agents/heading.py) adds the signed axis offset to the placement yaw. A van with `front_-X` points forward at yaw −π/2. A bench with `seat_-Z` faces forward at yaw π. The footprint uses the placement yaw alone. SCLO rejects directional relations on objects without a calibrated direction. Inspect `heading_rad` and `shift_m` in `sclo.json`. An optional plan-level `max_shift_m` bounds each center's displacement from its proposal.
+
+In a [layout decision](../examples/moving_van_lane_review.json), give `heading_deg` in the initial ego frame. Forward is 0°, left +90°, right −90° and oncoming 180°. The planner subtracts the model's axis offset to get placement yaw. Saved decisions can still provide raw `yaw` in radians. Use one field at a time. SCLO holds explicit headings and constant travel fixed throughout optimization. For static objects with raw yaw, an explicit forward rule sets the heading. Only the source of a relative direction rule may turn. Conflicting directions require a new proposal.
 
 For a moving group, set `motion` to `constant` or `waypoints` in the [Manager plan](../examples/moving_van_plan.json). Use a calibrated front or travel axis. Include the corresponding object-level motion in the Layout response. Omit both fields for static objects. In `map.png`, the dark triangle shows the calibrated facing and the blue line shows the requested path.
 
@@ -80,7 +82,7 @@ For a moving group, set `motion` to `constant` or `waypoints` in the [Manager pl
 {"type":"waypoints","speed_mps":1.5,"waypoints":[[1,20],[0.6,24],[0,28]]}
 ```
 
-Waypoints are world [X, Z] coordinates in metres. Begin near the starting proposal. The [controller](../sim/motion.py) follows a lookahead target and stops at the final point. SCLO optimizes the initial pose. At each simulation step the renderer transforms the original splats and updates the same object's collision box. The replay checker interpolates ego and actor poses together. Motion needs the render or drive engine. Render shows only the initial pose.
+Waypoints are world [X, Z] coordinates in metres. Begin near the starting proposal and omit heading and yaw. The [controller](../sim/motion.py) determines the first pose from its lookahead and the simulator time step. SCLO translates the whole path with its start, preserving the initial tangent. Plans with motion default to a 0.5 m displacement bound. At each step the renderer updates both the splats and collision box. Render previews the initial pose. Drive writes the forecast and measured travel, first stationary sample and maximum heading error to `motion.json`. The checker compares each actor pose with the controller and checks nose direction against observed displacement, including the first step.
 
 Live Manager and Editor calls each have up to three validation attempts. Inspect `role_attempts.json` for rejection feedback and usage. The Layout Agent shares the bounded placement and review budget set by `--turns`. An invalid response cannot silently change the scene or select a different asset.
 

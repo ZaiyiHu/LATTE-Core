@@ -63,7 +63,7 @@ def manager(requests):
     return slots
 
 
-def editor(slots, keys, assets):
+def editor(slots, keys, assets, *, pending_review=False):
     if not isinstance(keys, list) or len(keys) != len(slots):
         raise ValueError("Scene Editor must bind one ID per instance")
     result = []
@@ -73,7 +73,8 @@ def editor(slots, keys, assets):
         if slot["motion"] != "static":
             from agents.heading import offset
             facing = assets[key].get("facing")
-            if offset(facing) is None or not facing.startswith(("front_", "travel_")):
+            if not (pending_review and facing == "unknown") and (
+                    offset(facing) is None or not facing.startswith(("front_", "travel_"))):
                 raise ValueError("Select a moving asset with a calibrated front or travel direction")
         result.append(dict(slot, id=f"o{i}", asset_key=key))
     return result
@@ -98,7 +99,7 @@ def prepare(args, out, bank, road, images, ask, replay=None, metadata=None):
 
     def decide(name, *params):
         try:
-            return role(ask, *params, usage[name])
+            return role(ask, *params, usage.setdefault(name, []))
         finally:
             save(out / "role_attempts.json", usage)
 
@@ -122,22 +123,33 @@ def prepare(args, out, bank, road, images, ask, replay=None, metadata=None):
             missing.remove(category)
     if missing:
         raise ValueError(f"Missing categories {sorted(missing)}. Supply a local --igac specification.")
+    visual = getattr(args, "backend", None) == "astra" and metadata is None
+    pending = visual or "profiles" in plan
     if live:
         plan["editor"] = decide("editor",
             'Scene Editor Agent. Return a JSON list of exact asset keys, one per slot in order. '
             'Match categories, allow repetitions, prefer plausible sizes and known facing.',
             dict(prompt=args.prompt, slots=slots, assets={k: v for k, v in assets.items()
                                                          if v["category"] in wanted}), images,
-            lambda keys: editor(slots, keys, assets))
-    bindings = editor(slots, plan.get("editor"), assets)
+            lambda keys: editor(slots, keys, assets, pending_review=pending))
+    bindings = editor(slots, plan.get("editor"), assets, pending_review=pending)
+    selected = {k: dict(assets[k]) for k in plan["editor"]}
+    if pending:
+        from agents.visual_review import calibrate
+        moving = {b["asset_key"] for b in bindings if b["motion"] != "static"}
+        if "profiles" in plan and not isinstance(plan["profiles"], dict):
+            raise ValueError("Expected profile records")
+        plan["profiles"] = calibrate(args, out, selected, moving, plan.get("profiles"), decide)
+        editor(slots, plan["editor"], selected)
     plan["bindings"] = bindings
-    if live:
+    if live or visual:
         plan["usage"] = usage
     save(out / "plan.json", plan)
-    return plan, {k: assets[k] for k in plan["editor"]}
+    return plan, selected
 
 
-def layout(objects, bank, surface, plan, rules, assets):
+def layout(objects, bank, surface, plan, rules, assets, *, dt=.25, require_heading=False):
+    from agents.heading import resolve_pose
     from agents.sclo import refine
     if not isinstance(objects, list) or not all(isinstance(o, dict) for o in objects):
         raise ValueError("Expected a complete Layout Agent proposal")
@@ -146,8 +158,18 @@ def layout(objects, bank, surface, plan, rules, assets):
     regions = [s["region"] for s in plan["bindings"]]
     from sim.motion import validate_motion
     facings = {k: v["facing"] for k, v in assets.items()}
+    objects = [dict(o) for o in objects]
+    explicit = set()
     for obj, binding in zip(objects, plan["bindings"]):
         mode = binding["motion"]
+        if "heading_deg" in obj:
+            if mode == "waypoints":
+                raise ValueError("Set direction through waypoints alone")
+            explicit.add(binding["id"])
+        elif require_heading and mode == "constant":
+            raise ValueError("Give semantic heading_deg instead of asset yaw for constant travel")
+        elif mode == "waypoints":
+            obj.setdefault("yaw", 0.)
         if mode == "static":
             if "motion" in obj:
                 raise ValueError("Static bindings cannot move")
@@ -155,8 +177,10 @@ def layout(objects, bank, surface, plan, rules, assets):
             validate_motion(obj.get("motion"), facings[obj["asset_key"]])
             if obj["motion"]["type"] != mode:
                 raise ValueError("Keep the Manager's motion type")
-    return refine(objects, bank, surface, regions, rules, facings=facings,
-                  max_shift_m=plan.get("max_shift_m"))
+    objects = [resolve_pose(o, facings[o["asset_key"]]) for o in objects]
+    trust = .5 if any("motion" in o for o in objects) else None
+    return refine(objects, bank, surface, regions, rules, facings=facings, dt=dt, explicit=explicit,
+                  max_shift_m=plan.get("max_shift_m", trust))
 
 
 def impact(objects, shapes, trajectory=None):

@@ -1,5 +1,22 @@
 # Closed-loop checks
 
+## v4.2 heading and motion checks
+
+We replayed six short requests on six Waymo reconstructions with HUGSIM, UniAD and iLQR. We inspected four views of each moving model and supplied the resulting panel choices as offline responses. The nine assets came from the full 600-object catalog. The seven vehicles were outside the shortlist. Each run used the real policy and stopped at the simulator's terminal event.
+
+| Request | Observed action | Steps | Policy event |
+| --- | --- | ---: | --- |
+| Forklift crosses right to left between cones | 5.445 m left | 102 | Background collision |
+| Ambulance crosses left to right | 11.86 m right, interrupted before clearing the intersection | 13 | Foreground collision |
+| Two taxis drive side by side | Right stopped at 2.25 s, left at 7.50 s | 41 | Foreground collision |
+| School bus merges from the right and stops | 14.39 m along the path, stopped at 5.25 s | 32 | Foreground collision |
+| Sweeper approaches beside five drums | 4.71 m toward the ego | 13 | Foreground collision with a drum |
+| Fire engine approaches on the left | 33.15 m toward the ego on a constant lateral line | 197 | Route complete |
+
+With identical proposals, the old solver turned the forklift by 88.38° and the fire engine by 23.13°. The new solver preserved both headings exactly. The angle between the calibrated front and each measured nonzero displacement was below 0.001° across the seven vehicles. This checks the motion given the chosen front. Visual identification still depends on the reviewer.
+
+In a separate [offline SDK test](RUN.md#7-use-astra), the profile validator rejected a conflicting pair of views. A scripted reviewer requested a revision after 2 m of travel. The second drive reached 4 m and stopped. Both runs ended in a foreground collision. With the [bundled moving van](RUN.md#evaluate-a-van-scene), UniAD and VAD both observed 4 m of forward travel and a stop. UniAD reached a foreground collision at step 24 and VAD reported route deviation at step 35. These checks used no live model calls.
+
 ## v4.1 delivery van
 
 We ran the [van walkthrough](RUN.md#evaluate-a-van-scene) with two fresh Linux virtual environments, CUDA 11.8 and RTX 3090 GPUs. We installed Python dependencies from the network and built HUGSIM_splat, tiny-cuda-nn and MMCV from pinned local source trees. We used existing scene files and model checkpoints. The three agent decisions were replayed. The policy inferred a new trajectory from the rendered views at every step.

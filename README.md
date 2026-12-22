@@ -16,7 +16,7 @@
 
 LATTE turns a text prompt into a 3D driving scene. It places objects on a reconstructed street, checks the layout and tests it in closed-loop simulation.
 
-**LATTE Core v4.1** · [Three-agent workflow](docs/METHODS.md) · [Build an asset](docs/IGAC.md) · [Optimize a layout](docs/METHODS.md#run-sclo-on-cpu) · [Drive on Linux](docs/RUN.md) · [Validation](docs/VALIDATION.md)
+**LATTE Core v4.2** · [Three-agent workflow](docs/METHODS.md) · [Build an asset](docs/IGAC.md) · [Optimize a layout](docs/METHODS.md#run-sclo-on-cpu) · [Drive on Linux](docs/RUN.md) · [Validation](docs/VALIDATION.md)
 
 The Manager parses the request, the Scene Editor resolves assets and the Layout Agent proposes poses. SCLO refines the layout before simulation. Run the saved decisions locally or connect Astra for new prompts. This release focuses on a Waymo scene and the core methods in Sections 3.1–3.3 of the paper.
 
@@ -29,7 +29,7 @@ The Manager parses the request, the Scene Editor resolves assets and the Layout 
 
 Both examples use fixed object poses. UniAD and iLQR compute the trajectory as the car moves.
 
-**[Try a moving van](docs/RUN.md#evaluate-a-van-scene)** · A delivery van drives four metres ahead and stops in the lane. Replay the same scene with UniAD or VAD. LATTE checks the van's heading and motion separately from the driving outcome.
+**[Try a moving van](docs/RUN.md#evaluate-a-van-scene)** · A delivery van drives four metres ahead and stops in the lane. Replay it with UniAD or VAD. [Visual review](docs/RUN.md#7-use-astra) checks the front of the model, previews the motion and compares the drive with the prompt. SCLO preserves the requested travel direction.
 
 ## Asset collection
 

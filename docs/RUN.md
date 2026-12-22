@@ -116,7 +116,7 @@ CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m scripts.reproduce --scene moving_van \
 For a parked vehicle on the right, change `moving_van` to `van` and choose a new `--out`. Omit `--drive` to preview on one GPU. The [parked plan](../examples/van_plan.json) limits the center adjustment to 0.35 m. The [moving proposal](../examples/moving_van_lane_review.json) requests 1 m/s for four seconds, then a stop. In the front view, the rear doors should face the camera.
 
 * Open `after.png` and `run/turn-01/drive/video.mp4`. Inspect `run/turn-01/scene_check.json` for heading, start position and observed travel. The check compares every available actor pose with the requested motion. If the policy terminates early, `stop_observed` may be false.
-* The van examples and GPU AutoPlan default to `--goal scene`. A reviewed scene runs once. `scene_evaluated` records a terminal event, including collision or route deviation. A step limit is incomplete. The result describes this particular policy run. It does not score prompt quality.
+* The van examples and GPU AutoPlan default to `--goal scene`. The bundled van replay runs once. `scene_evaluated` records a terminal event, including collision or route deviation. A step limit is incomplete. [Live review](#7-use-astra) can request another placement if the scene misses the prompt.
 * `drive/rollout.json` stores the policy trajectory and per-step actors. `recheck.json` reports a separate passage test. Its `passed` field can be false for a correctly constructed hazard. To require a clear route, choose `--goal passage`. The CPU demo, recovery test and original corridor and roadside presets use passage mode. A replay can only replan when another decision is supplied.
 
 ### Run the three-agent SCLO example
@@ -125,7 +125,7 @@ Follow [the four-cone walkthrough](METHODS.md#run-sclo-in-hugsim) to execute the
 
 ## 4. Test collision recovery
 
-This optional test uses the original eight-cone recovery example. Install the bundled objects once into `resources/SAM3D_ASSETS/` for commands that use the shared bank. The v4.1 installer reuses objects after checking the source, calibration, checkpoint and dimensions against a conversion receipt. A missing receipt or changed file requires a fresh `--target` and the corresponding `--asset-root`. Existing files are preserved.
+This optional test uses the original eight-cone recovery example. Install the bundled objects once into `resources/SAM3D_ASSETS/` for commands that use the shared bank. The installer reuses objects after checking the source, calibration, checkpoint and dimensions against a conversion receipt. A missing receipt or changed file requires a fresh `--target` and the corresponding `--asset-root`. Existing files are preserved.
 
 ```bash
 python -m scripts.install_sam3d_bank
@@ -212,7 +212,7 @@ export ASTRA_API_KEY
 export ASTRA_MODEL=gpt-6.3-astra
 CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m agents.autoplan --backend astra --engine drive \
   --ad-cuda "$POLICY_GPU" --turns 8 --min-clearance 0.5 --out outputs/live \
-  --prompt "Park a delivery van along the right curb and leave room to pass."
+  --prompt "A delivery van ahead drives forward four metres, then stops in the lane."
 unset ASTRA_API_KEY
 ```
 
@@ -222,10 +222,22 @@ A live run can send the prompt, asset IDs and dimensions, road estimates, camera
 
 1. [AutoPlan](../agents/autoplan.py) observes an empty scene and asks for a complete placement. The [Astra adapter](../agents/astra_api.py) handles image and text requests.
 2. [Scene trials](../agents/scene_trials.py) check catalog keys, finite parameters, footprint overlap and the initial ego position. They create scaled variants in each trial directory, preserving the source bank.
-3. [The renderer](../sim/renderer.py) produces a preview. The reviewer can revise, accept or stop. Road margins and long-axis angles are estimates. Use the camera to disambiguate front and rear.
-4. [The simulator](../sim/run.py) starts the selected policy at the initial pose. By default, preserve the accepted scene and record the outcome. In `--goal passage` mode, a collision, route deviation, low clearance or step limit prompts another layout when the decision budget allows. UniAD or VAD supplies the trajectory to iLQR.
+3. [The renderer](../sim/renderer.py) produces a preview. The Layout Agent checks the arrows, motion forecast, dimensions and street views. It can replace the layout, adjust scale or height, accept, or stop.
+4. [The simulator](../sim/run.py) starts the selected policy at the initial pose. UniAD or VAD supplies the trajectory to iLQR. In `--goal passage` mode, a collision, route deviation, low clearance or step limit prompts another layout when the decision budget allows.
+5. In the default `--goal scene` mode, live [visual review](../agents/visual_review.py) compares the prompt, selected camera frames, map, forecast and observed motion. A scene error (`revise`) sends the evidence back for another placement and drive within `--turns`. A truncated action can receive `partial`. A collision alone requires no edit. `scene_evaluated` records a terminal drive. Read `scene_review.json` for the visual verdict and `motion.json` for the measured trajectory checks.
 
-Each proposal replaces the full object list. Coordinates are world metres, X right and Z forward. Yaw is in radians. Local dimensions follow X span, Z span and height. The uniform scale is relative to the calibrated runtime object. Positive `lift_m` raises the object from estimated contact. See the [van](../examples/van_review.json), [bench](../examples/bench_review.json) and [collision recovery](../examples/cones_recovery.json) decisions. A prior `history.json` can also be used with `--responses` and `--backend replay`. Use the same asset bank and engine. The saved plan restores role bindings and the original layout proposals are optimized again. Scripted choices and online model choices can produce different results.
+Before placement, live runs render [four labeled views](../sim/profiles.py) of each selected moving asset and unmarked model. The reviewer identifies the view where the nose points right and the view where it faces the camera. The pair must agree with each other and any known axis. A moving asset needs confidence of at least 0.8. Three rejected readings stop planning. Inspect `profiles/` and `profiles.json`. The result is bound to the checkpoint and dimension files in the saved plan. The installed bank stays unchanged.
+
+To exercise this path without a key, install the bundled assets and run the following in the simulator environment. The local SDK mock intentionally gives inconsistent views, corrects them, then requests a second drive after a two-metre initial run. The final van should travel four metres and stop. This tests the integration with scripted visual decisions.
+
+```bash
+CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m scripts.offline_astra_check --engine drive \
+  --motion-review --ad-cuda "$POLICY_GPU" --out outputs/motion-review
+```
+
+Each proposal replaces the full object list. Coordinates are world metres, X right and Z forward. Yaw is in radians. See [directions and motion](METHODS.md#directions-and-motion) for world headings. Local dimensions follow X span, Z span and height. The uniform scale is relative to the calibrated runtime object. Positive `lift_m` raises the object from estimated contact. See the [van](../examples/van_review.json), [bench](../examples/bench_review.json) and [collision recovery](../examples/cones_recovery.json) decisions.
+
+Pass a prior `history.json` as `--responses` with `--backend replay`. Keep the same prompt, asset bank, policy and engine. Replay restores saved role choices and any visual verdicts. It reruns optimization, simulation and pose checks. A review marked `"source":"replay"` describes the earlier decision. Inspect the new trajectory for differences.
 
 ## 8. CPU environment and tests
 

@@ -9,6 +9,7 @@ from agents.obb import _corners_xy, _loss_in_boundary, _yaw_from_sc
 from agents.surface import META, RES
 from agents.scene_trials import validate
 from agents.heading import offset, wrap
+from sim.motion import controller, validate_motion
 
 
 def collision(x, z, yaw, w, l):
@@ -104,7 +105,8 @@ def check_rules(rules, ids, known):
             raise ValueError("Invalid distance bounds")
 
 
-def refine(objects, bank, surface, regions, rules, steps=200, *, facings=None, max_shift_m=None):
+def refine(objects, bank, surface, regions, rules, steps=200, *, facings=None, max_shift_m=None,
+           dt=.25, explicit=()):
     _, sizes = validate(objects, bank, initial=True)
     if len(objects) != len(regions) or not 1 <= steps <= 500:
         raise ValueError("Invalid object count or iteration limit")
@@ -123,6 +125,34 @@ def refine(objects, bank, surface, regions, rules, steps=200, *, facings=None, m
         for key in needs.get(rule["type"], ()):
             if deltas[ids[rule[key]]] is None:
                 raise ValueError(f"{rule[key]} has no calibrated direction. Omit its direction rule.")
+    # A shape's road coverage must never trade against an actor's travel direction.
+    # Only a static source of an explicit relative direction rule can turn freely.
+    relative = {r["src"] if r["type"] == "point_towards" else r["a"]
+                for r in rules if r["type"] in ("point_towards", "align_with")}
+    lane = {r["target"] for r in rules if r["type"] == "align_with_lane"}
+    fixed, sources = [], []
+    for key, i in ids.items():
+        obj = objects[i]
+        angle = obj["yaw"]
+        source = "heading" if key in explicit else "proposal"
+        if "motion" in obj:
+            facing = facings.get(obj["asset_key"])
+            validate_motion(obj["motion"], facing)
+            if obj["motion"]["type"] == "waypoints":
+                first = controller(dict(obj, facing=facing)).update(dt)
+                if math.hypot(first["x"]-obj["x"], first["z"]-obj["z"]) < 1e-7:
+                    raise ValueError(f"{key}: waypoint path starts at its end")
+                angle, source = first["yaw"], "waypoints"
+        elif key in explicit:
+            source = "heading"
+        elif key in lane:
+            angle, source = wrap(-deltas[i]), "forward"
+        elif key in relative:
+            angle, source = None, "relation"
+        fixed.append(angle)
+        sources.append(source)
+    locked = torch.tensor([a is not None for a in fixed])
+    target = torch.tensor([a or 0. for a in fixed], dtype=torch.float32)
     offsets = torch.tensor([d or 0. for d in deltas], dtype=torch.float32)
     w, l, _ = torch.tensor(sizes, dtype=torch.float32).T
     local = dsl.build_local_points(dsl.make_fixed_local_grid(5, 5, w.device, w.dtype), w, l)
@@ -160,7 +190,7 @@ def refine(objects, bank, surface, regions, rules, steps=200, *, facings=None, m
     opt = torch.optim.Adam([x, z, sc], lr=.05)
     best = None
     for step in range(steps + 1):
-        yaw = _yaw_from_sc(sc)
+        yaw = torch.where(locked, target, _yaw_from_sc(sc))
         corners = _corners_xy(x, z, yaw, w, l)
         bound, violation = _loss_in_boundary(corners, (-14, 14, 11.5, 65))
         overlap = collision(x, z, yaw, w, l)
@@ -188,7 +218,9 @@ def refine(objects, bank, surface, regions, rules, steps=200, *, facings=None, m
                         boundary=float(violation), collision=float(overlap.detach()),
                         coverage=coverage.detach().tolist(), region=regions,
                         rules={k: float(v.detach()) for k, v in per.items()})
-            result = [dict(o, x=a, z=b, yaw=c) for o, (a, b, c) in zip(objects, poses)]
+            # Preserve exact Python values at +/-pi, outside float32's safe range.
+            result = [dict(o, x=a, z=b, yaw=wrap(c) if t is None else t)
+                      for o, (a, b, c), t in zip(objects, poses, fixed)]
         if step == steps or cost < 1e-6:
             break
         opt.zero_grad()
@@ -199,7 +231,26 @@ def refine(objects, bank, surface, regions, rules, steps=200, *, facings=None, m
             project_positions()
     if best["boundary"] > .001 or min(best["coverage"]) < .5:
         raise ValueError(f"Outside target region after refinement: {best}")
+    for rule in rules:
+        if rule["type"] in needs and best["rules"][rule["id"]] > 1e-5:
+            raise ValueError(f"Direction conflict at {rule['id']}. Revise the proposal or rule.")
+        if rule["type"] == "point_towards":
+            a, b = (result[ids[rule[key]]] for key in ("src", "dst"))
+            if math.hypot(a["x"]-b["x"], a["z"]-b["z"]) < rule.get("eps_dist", .5):
+                raise ValueError(f"Direction undefined at {rule['id']}. Separate the two objects.")
+    for obj, start, source in zip(result, objects, sources):
+        if source == "waypoints":
+            # Rigid translation keeps every lookahead vector unchanged.
+            dx, dz = obj["x"]-start["x"], obj["z"]-start["z"]
+            points = [[x+dx, z+dz] for x, z in start["motion"]["waypoints"]]
+            obj["motion"] = dict(start["motion"], waypoints=points)
+            validate_motion(obj["motion"], facings[obj["asset_key"]])
     validate(result, bank)
+    best["orientation"] = {
+        key: dict(source=sources[i], requested_yaw=objects[i]["yaw"], target_yaw=fixed[i],
+                  final_yaw=obj["yaw"], error_deg=None if fixed[i] is None else
+                  math.degrees(wrap(obj["yaw"] - fixed[i])))
+        for i, (key, obj) in enumerate(zip(ids, result))}
     best["shift_m"] = [math.hypot(a["x"]-b["x"], a["z"]-b["z"]) for a, b in zip(result, objects)]
     best["heading_rad"] = {key: wrap(result[i]["yaw"] + deltas[i])
                            for key, i in ids.items() if deltas[i] is not None}

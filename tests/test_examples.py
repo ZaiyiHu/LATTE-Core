@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from agents.heading import resolve_pose
 from agents.scene_trials import validate
 from scripts.install_sam3d_bank import select, verify_source
 from scripts.reproduce import PROMPTS, check_corridor, review_path
@@ -33,8 +34,10 @@ def test_example_footprints():
     bank = {"traffic_cone_0000": [.596, .603, .801],
             "delivery_van_0000": [4.723, 1.868, 2.088],
             "street_bench_0000": [1.617, .695, .878]}
+    rows = json.loads((ROOT / "assets/catalog.json").read_text())
+    axes = {r["asset_id"]: r["facing_at_yaw_zero"] for r in rows}
     for name in PROMPTS:
-        validate(layout(name), bank)
+        validate([resolve_pose(o, axes[o["asset_key"]]) for o in layout(name)], bank)
 
 
 def test_corridor_checks_every_gate():
