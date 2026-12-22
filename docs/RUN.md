@@ -1,6 +1,13 @@
 # Reproduce a Waymo drive on Linux
 
-Use Bash at the repository root. For the [CPU demo](../README.md#quick-start), see the [environment commands](#8-cpu-environment-and-tests). Start a fresh shell for this guide. Use a local filesystem with named pipes. Use one NVIDIA GPU for rendering or two for a full drive, with compatible drivers. For preview only, skip all Python 3.9 and policy commands, including the policy checkout and checkpoint. The reference setup uses CUDA 11.8, Python 3.11.10 for rendering and Python 3.9.23 for UniAD and VAD. Use the physical device IDs reported by `nvidia-smi` and keep the same shell throughout.
+For the [CPU demo](../README.md#quick-start), jump to [environment commands](#8-cpu-environment-and-tests). For Linux, start a fresh Bash shell in the repository root on a filesystem that supports named pipes. Use a new `--out` directory for each run.
+
+| Goal | Hardware | Python |
+| --- | --- | --- |
+| Render a preview | One NVIDIA GPU | 3.11.10 for simulation |
+| Run a closed-loop drive | Two NVIDIA GPUs | Add 3.9.23 for UniAD or VAD |
+
+For a preview, skip the Python 3.9 environment, policy commands, policy checkout and weights. Use physical GPU IDs from `nvidia-smi`. Keep this shell open.
 
 ```bash
 export SIM_GPU=0 POLICY_GPU=1
@@ -15,11 +22,13 @@ source .venv-sim/bin/activate
 export LATTE_UNIAD_PYTHON="$PWD/.venv-policy/bin/python"
 ```
 
-Substitute the paths to your base Python interpreters if needed. Never use `--system-site-packages`. For a full drive, keep both environments separate. When returning to an existing installation, activate the simulator and export the same variables again. Both adapters use `LATTE_UNIAD_PYTHON`. To use a separate VAD interpreter, export its absolute path as `LATTE_VAD_PYTHON`. Without an explicit interpreter the fallback is a Conda environment named after the policy.
+Keep the two environments separate and omit `--system-site-packages`. To resume, repeat the exports and `source` command. Both policies use `LATTE_UNIAD_PYTHON`. For a separate VAD environment, set `LATTE_VAD_PYTHON` to its absolute interpreter path. Without an explicit interpreter, the adapter activates the Conda environment named after the policy.
 
 ## 1. Install the two environments
 
-Install the CUDA 11.8 development toolkit, a compatible host C++ compiler and Git. Check `nvcc --version`. Set `CUDA_HOME` and put its `bin` on `PATH` if needed. Ensure the machine has enough disk space for two PyTorch installations, the download cache and the builds. We used two RTX 3090s per drive. The following architecture settings are for those cards. For other GPUs set the matching compute capabilities or let the builds detect them.
+Install Git, the CUDA 11.8 toolkit, a compatible NVIDIA driver and a C++ compiler. Check `nvcc --version`. If needed, set `CUDA_HOME` and add its `bin` directory to `PATH`.
+
+These settings target RTX 3090 GPUs. For other cards, adjust both architecture values or omit the first line for automatic detection.
 
 ```bash
 export TORCH_CUDA_ARCH_LIST=8.6 TCNN_CUDA_ARCHITECTURES=86
@@ -28,9 +37,9 @@ bash scripts/setup_linux.sh sim
 bash scripts/setup_linux.sh policy
 ```
 
-The [installer](../scripts/setup_linux.sh) updates pip in each environment **before** resolving CUDA PyTorch wheels. It installs the separate [simulator](../requirements-gpu.txt) and [policy](../requirements-policy.txt) packages and builds the CUDA extensions. Keep build isolation off for these extensions. Reduce `MAX_JOBS` if the compiler runs out of memory.
+The [installer](../scripts/setup_linux.sh) installs [simulator](../requirements-gpu.txt) and [policy](../requirements-policy.txt) dependencies and builds CUDA extensions without build isolation. Reduce `MAX_JOBS` if the compiler runs out of memory.
 
-By default the script checks out these revisions with their submodules in `.cuda-sources/`. To use local sources, put the three complete source trees in one directory, using the names below. Export `LATTE_CUDA_SOURCES` as the absolute path to that directory before running the installer. This skips Git operations. The test machine used the local-source route with fresh source archives and pinned submodules, and fetched Python packages from the network.
+By default, the script checks out the following revisions and their submodules under `.cuda-sources/`. To skip Git, set `LATTE_CUDA_SOURCES` to an absolute directory containing the complete source trees below.
 
 | Folder | Upstream revision |
 | --- | --- |
@@ -47,11 +56,13 @@ CUDA_VISIBLE_DEVICES="$SIM_GPU" python -c 'import torch, tinycudann, roma, inspe
 python -m scripts.offline_astra_check --out outputs/sdk
 ```
 
-The SDK test should print `toy_pass`. If the renderer check fails, verify the HUGSIM fork of gsplat and the tiny-cuda-nn compute capability. A stock gsplat wheel with the same version can lack semantic channels.
+Expect `toy_pass`. If the renderer check fails, verify the tiny-cuda-nn architecture and use the HUGSIM fork of gsplat for semantic channels.
 
 ## 2. Prepare scene, policy and assets
 
-Use trusted inputs. The simulation reads Python checkpoints and pickles and executes the policy plugin. Keep them outside Git. Extract [113792265837_0_200.zip](https://huggingface.co/datasets/XDimLab/HUGSIM/blob/main/scenes/waymo/113792265837_0_200.zip) from the [HUGSIM dataset](https://huggingface.co/datasets/XDimLab/HUGSIM). The Hub preview may fail to parse the dataset. Use its file listing. Avoid an extra `waymo/` or duplicate scene directory. For UniAD, place the authorized reconstruction and the [UniAD_SIM checkout](https://github.com/hyzhou404/UniAD_SIM/tree/5fb279e39912a5ac7f58e00d56b065cadcd0a749) at the following paths, or symlink the corresponding directories. Use the [stage 2 E2E checkpoint](https://github.com/OpenDriveLab/UniAD/releases/download/v1.0.1/uniad_base_e2e.pth). Keep the complete `projects/` tree and the archive's `data_temp/` directory. No training dataset or policy source edits are required for this example.
+**Scene.** Extract [113792265837_0_200.zip](https://huggingface.co/datasets/XDimLab/HUGSIM/blob/main/scenes/waymo/113792265837_0_200.zip) from the [HUGSIM dataset](https://huggingface.co/datasets/XDimLab/HUGSIM) under `resources/HUGSIM_data/scenes/`. Keep a single scene directory as shown below. If the Hub preview fails, open the file listing.
+
+**Policy.** Install only the policy you plan to run. Use authorized data and trusted checkpoints and plugins. For UniAD, keep the complete [UniAD_SIM checkout](https://github.com/hyzhou404/UniAD_SIM/tree/5fb279e39912a5ac7f58e00d56b065cadcd0a749) including `projects/` and `data_temp/`. Add the [stage 2 E2E checkpoint](https://github.com/OpenDriveLab/UniAD/releases/download/v1.0.1/uniad_base_e2e.pth). You can symlink the scene and policy directories.
 
 ```text
 resources/HUGSIM_data/scenes/113792265837_0_200/
@@ -65,7 +76,7 @@ external/UniAD_SIM-main/
   ckpts/uniad_base_e2e.pth
 ```
 
-For VAD, use the same scene and policy environment. Obtain [VAD_SIM](https://github.com/hyzhou404/VAD_SIM/tree/0c749670c4b0883d3cf5763ee3917703c33d9aa4) and the [VAD-Base checkpoint](https://drive.google.com/file/d/1FLX-4LVm4z-RskghFbxGuYlcYOQmV5bS/view?usp=sharing) listed in the [VAD model zoo](https://github.com/hustvl/VAD#model-zoo). Keep the checkout intact and save the model with this exact filename. Each policy only needs its own checkout and weights.
+For VAD, keep the same scene and policy environment. Use the complete [VAD_SIM](https://github.com/hyzhou404/VAD_SIM/tree/0c749670c4b0883d3cf5763ee3917703c33d9aa4) checkout and the [VAD-Base checkpoint](https://drive.google.com/file/d/1FLX-4LVm4z-RskghFbxGuYlcYOQmV5bS/view?usp=sharing) from the [VAD model zoo](https://github.com/hustvl/VAD#model-zoo). Name the file `VAD_base.pth`.
 
 ```text
 external/VAD_SIM-main/
@@ -75,7 +86,7 @@ external/VAD_SIM-main/
   ckpts/VAD_base.pth
 ```
 
-Run the check for each installed policy. The inference process handles the NetworkX 2.2 import on Python 3.9 and the legacy VAD box operator name. No changes to installed packages are needed. The adapter looks in `data/others/` first and falls back to `data_temp/others/`. It resolves the two Dice registration conflicts inside the policy process. The preflight checks imports, plugin registration, configuration, anchor and checkpoint presence and CUDA visibility. Actual weight loading happens during the drive.
+Check the scene and run only the `--check` line for your installed policy. This verifies CUDA, imports, configuration and required files. The drive loads the weights. UniAD looks for anchors in `data/others/`, then `data_temp/others/`.
 
 ```bash
 scene=resources/HUGSIM_data/scenes/113792265837_0_200
@@ -86,40 +97,42 @@ bash sim/policy.sh "$POLICY_GPU" --check vad    # for VAD
 
 ### Choose a Waymo road
 
-`--scene` selects the edit (for example `moving_van`). `--waymo-scene` selects the road for `scripts.reproduce`, `agents.autoplan` and `sim.run`. The default is `113792265837_0_200`. Choose an ID from [22 starting poses](../examples/scenarios/waymo/easy-00.json). Each row gives X, Z and yaw in degrees, with initial speed 1 m/s and steering 0. Install only the reconstructions you want to use.
+Use `--scene` for the edit and `--waymo-scene` for the road. In `scripts.reproduce`, `agents.autoplan` and `sim.run`, the default road is `113792265837_0_200`. Pick one of [22 starting poses](../examples/scenarios/waymo/easy-00.json) (X, Z, yaw in degrees, initial speed 1 m/s and zero steering) or supply a scenario YAML. Install the corresponding reconstruction.
 
-For example, place `cfg.yaml`, `ground_param.pkl` and `scene.pth` in `resources/HUGSIM_data/scenes/881121006469_0_200/`. This road starts at (33, 20) with a 70° heading.
+For a 70° start at (33, 20), place `cfg.yaml`, `ground_param.pkl` and `scene.pth` in `resources/HUGSIM_data/scenes/881121006469_0_200/`.
 
 ```bash
 CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m scripts.reproduce --scene moving_van \
   --waymo-scene 881121006469 --drive --ad-cuda "$POLICY_GPU" --out outputs/van-8811
 ```
 
-The short ID and `881121006469_0_200` select the same reconstruction. To use an existing data tree, pass `--hugsim-root /path/to/HUGSIM_data`. An installed `scenarios/waymo/scene-<id>-easy-00.yaml` takes precedence over the bundled pose. You can also pass `--waymo-scene path/to/scenario.yaml` directly. Start from the [example YAML](../examples/scenarios/waymo/scene-113792265837-easy-00.yaml) and use the reconstruction's own `scene_name`, `start_ab`, `start_euler` (planar yaw only), `start_velo` and `start_steer`. Leave `plan_list` empty so LATTE supplies the actors. An unknown ID needs a matching scenario file.
+* `881121006469` and `881121006469_0_200` select the same road. Use `--hugsim-root /path/to/HUGSIM_data` for an existing data tree.
+* A local `scenarios/waymo/scene-<id>-easy-00.yaml` overrides the bundled pose. Unknown IDs need a scenario file.
+* To pass `--waymo-scene path/to/scenario.yaml`, adapt the [example YAML](../examples/scenarios/waymo/scene-113792265837-easy-00.yaml). Set `scene_name`, `start_ab`, `start_euler` (yaw only), `start_velo` and `start_steer` for that road. Leave `plan_list` empty for LATTE actors.
 
-The selected start is saved in `waymo.json` alongside `history.json` and reused for every preview, drive and retry. An AutoPlan history replay uses the recorded start unless you explicitly choose another road. The saved layout, BEV, waypoints and rollout all use the same initial frame. The ego starts at (0, 10) facing +Z. The renderer maps each object back into the reconstruction, and the policy sees the native camera poses. A saved layout can land outside the drivable area on a different road. Inspect the preview or create a new layout for that road.
+`waymo.json` saves the start beside `history.json` for retries and replay. Replay uses this start unless you select another road. Layouts, waypoints, BEV and rollouts share an initial frame with the ego at (0, 10) facing +Z. Preview saved layouts on each new road.
 
 ## 3. Replay the bundled examples
 
-The three PLY files live under `examples/assets/<category>/<id>/splat.ply`. The simulator reads a converted copy of each asset. The following commands create the copies under their own `--out` directories. Leave these directories empty by choosing unused names. All commands run from the extracted repository root.
+The installer verifies the three bundled PLYs under `examples/assets/<category>/<id>/splat.ply`. Each replay converts them under its own `--out` directory.
 
 ```bash
 python -m scripts.install_sam3d_bank --verify-only
 CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m scripts.reproduce --scene roadside --out outputs/roadside-preview
 ```
 
-Expect `Selected 3 of 3 assets.`, successful verification and `render_approved`. Open `outputs/roadside-preview/after.png` for the front camera. The raw mosaic masks the rear cameras in this Waymo preset. For the full drives, use the commands below.
+Look for `Selected 3 of 3 assets.` and `render_approved`. Open `outputs/roadside-preview/after.png` for the front view. This preset masks the rear cameras in the mosaic. For full drives, run the following UniAD examples or add `--policy vad` for VAD.
 
 ```bash
 CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m scripts.reproduce --scene corridor --drive --ad-cuda "$POLICY_GPU" --out outputs/drive-corridor
 CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m scripts.reproduce --scene roadside --drive --ad-cuda "$POLICY_GPU" --out outputs/drive-roadside
 ```
 
-Each command should exit successfully. Verify `run/history.json` and `run/turn-01/drive/rollout.json` in each output directory. The corridor check linearly interpolates the ego X coordinate between adjacent recorded poses at every cone pair's Z. It checks the vehicle center crossed from behind each gate to the space between its markers. The simulator separately tests the vehicle footprint for collisions and clearance. The expected corridor output includes `Crossed all eight gates.` and `crossings.json`. GPU execution can vary across machines.
+Check `run/history.json` and `run/turn-01/drive/rollout.json`. The corridor test prints `Crossed all eight gates.` and saves `crossings.json`. It interpolates the ego center between poses at each cone pair. The simulator separately checks footprint collisions and clearance.
 
 ### Evaluate a van scene
 
-Choose one command, or run both. Use a new output name on every run. The saved Manager, Scene Editor and Layout responses define the scene. SCLO, the renderer, the driving policy and iLQR run locally. No Astra key or full asset bank is required.
+Choose UniAD or VAD. Saved agent responses define the layout. SCLO, rendering, policy inference and iLQR run locally with the bundled assets.
 
 ```bash
 CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m scripts.reproduce --scene moving_van \
@@ -128,57 +141,60 @@ CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m scripts.reproduce --scene moving_van \
   --drive --policy vad --ad-cuda "$POLICY_GPU" --out outputs/moving-vad
 ```
 
-For a parked vehicle on the right, change `moving_van` to `van` and choose a new `--out`. Omit `--drive` to preview on one GPU. The [parked plan](../examples/van_plan.json) limits the center adjustment to 0.35 m. The [moving proposal](../examples/moving_van_lane_review.json) requests 1 m/s for four seconds, then a stop. In the front view, the rear doors should face the camera.
+The [moving proposal](../examples/moving_van_lane_review.json) asks the van to drive at 1 m/s for four seconds, then stop. Check that the rear doors face the camera. To park on the right, change `moving_van` to `van`. The [parked plan](../examples/van_plan.json) limits center adjustment to 0.35 m. Omit `--drive` for a one-GPU preview.
 
-* Open `after.png` and `run/turn-01/drive/video.mp4`. Inspect `run/turn-01/scene_check.json` for heading, start position and observed travel. The check compares every available actor pose with the requested motion. If the policy terminates early, `stop_observed` may be false.
-* The van examples and GPU AutoPlan default to `--goal scene`. The bundled van replay runs once. `scene_evaluated` records a terminal event, including collision or route deviation. A step limit is incomplete. [Live review](#how-the-loop-works) can request another placement if the scene misses the prompt.
-* `drive/rollout.json` stores the policy trajectory and per-step actors. `recheck.json` reports a separate passage test. Its `passed` field can be false for a correctly constructed hazard. To require a clear route, choose `--goal passage`. The CPU demo, recovery test and original corridor and roadside presets use passage mode. A replay can only replan when another decision is supplied.
+* **Scene.** Open `after.png` and `run/turn-01/drive/video.mp4`. In the turn folder, `scene_check.json` checks heading, position and motion. Early termination can leave `stop_observed` false.
+* **Outcome.** The van and GPU AutoPlan default to `--goal scene`. A terminal event, including collision or deviation, yields `scene_evaluated`. A step limit is incomplete. The bundled van runs once. [Live review](#how-the-loop-works) can revise a scene that misses the prompt.
+* **Passage.** `drive/rollout.json` records ego and actor poses. `recheck.json` tests clearance separately. Use `--goal passage` for a clear route, as in the CPU, recovery, corridor and roadside examples. Replanning in replay needs another saved decision.
 
 ### Read the synchronized views
 
-Open `run/baseline/semantic.png` for the initial map. Purple is road, pink is sidewalk and black is unknown. Red points mark vehicle-class Gaussians already present in the reconstruction. They can be sparse or absent in the current view. The separate `run/baseline/view/native_vehicles.npy` contains their XYZ centers in the layout frame.
+Open `run/baseline/semantic.png`. Purple marks roads, pink sidewalks and black unknown areas. Red points show vehicle Gaussians from the reconstruction. Their XYZ centers are in `run/baseline/view/native_vehicles.npy`.
 
-Each driven turn writes two videos. Play them from the start at the same speed.
+Play these videos together from the start.
 
 | File in the turn folder | Contents |
 | --- | --- |
 | `drive/video.mp4` | Camera mosaic sent to the driving policy, with the front view at top center |
 | `drive/bev2d_simulation.mp4` | A 40 m square following the ego with the initial +Z direction up. Blue marks the ego, orange marks motion-controlled objects and green marks static insertions. Red points stay fixed in the scene. |
 
-Both videos use the pre-action state at 4 Hz. Frame zero shows the starting pose and `placements.json`. Frame `i` for `i > 0` uses `drive/rollout.json` entry `trajectory[i-1]`. The last recorded action has no subsequent camera frame.
+Both use pre-action poses at 4 Hz. Frame 0 shows the initial pose and `placements.json`. Frame `i > 0` uses `trajectory[i-1]` from `drive/rollout.json`. The last action has no subsequent frame.
+
+For a separate front-camera edit, follow [Bonus · Video refinement](../bonus/README.md).
 
 ### Run the three-agent SCLO example
 
-Follow [the four-cone walkthrough](METHODS.md#run-sclo-in-hugsim) to execute the Manager and Editor transcript, optimize the initial poses and drive the refined layout. Use the same shell and GPU settings. The two fixed presets above preserve their original poses.
+Follow [the four-cone walkthrough](METHODS.md#run-sclo-in-hugsim) to replay the Manager and Editor, optimize poses and drive the result. The corridor and roadside presets keep their fixed poses.
 
 ## 4. Test collision recovery
 
-This optional test uses the original eight-cone recovery example. Install the bundled objects once into `resources/SAM3D_ASSETS/` for commands that use the shared bank. The installer reuses objects after checking the source, calibration, checkpoint and dimensions against a conversion receipt. A missing receipt or changed file requires a fresh `--target` and the corresponding `--asset-root`. Existing files are preserved.
+Install the bundled assets into `resources/SAM3D_ASSETS/`. The installer verifies existing conversions against their receipts. For changed files or a missing receipt, choose a fresh `--target` and pass the matching `--asset-root` to AutoPlan.
 
 ```bash
 python -m scripts.install_sam3d_bank
 CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m scripts.offline_astra_check --engine drive --ad-cuda "$POLICY_GPU" --out outputs/recovery
 ```
 
-Expect a deliberate first collision, `replan_required` and finally `drive_pass` if the revised eight-cone layout passes. The real Responses SDK receives six scripted replies via a local HTTP mock. The Manager and Scene Editor bind eight cones. The Layout Agent proposes and accepts two layouts, each refined by SCLO. No API key or live model is used. The test checks collision feedback and runs actual rendering, UniAD inference and iLQR control on both drives. The second drive starts again from the initial pose. Live model results can differ.
+The first drive intentionally collides. Expect `replan_required`, then `drive_pass` if the revised layout succeeds. A local SDK mock supplies six agent replies for eight cones. Each attempt runs SCLO, rendering, UniAD and iLQR from the same starting pose.
 
 ## 5. Inspect the result
 
-* Open `outputs/recovery/history.json` and `sdk-mock-trace.json` for decisions and feedback. Check `turn-01/drive/rollout.json` for the failure and `turn-03/drive/rollout.json` for the revised trajectory. The MP4 shows pre-action frames. The trace records post-action poses.
-* Passage mode requires the final reference index, zero sampled collisions and a minimum foreground clearance of 0.5 m across the logged poses and ten substeps per interval. Foreground checks use oriented rectangles and background checks use scene points. These simulation checks do not establish real-world safety.
-* A short `--max-steps` test is incomplete. A stopped or exhausted AutoPlan run exits with code 2. If the policy exits, read `turn-*/drive/output.txt` and `turn-*/policy.log` locally. Check GPU availability and the policy interpreter. The guide allows 600 seconds per FIFO exchange for cold starts. The code defaults to 180 seconds when `LATTE_POLICY_TIMEOUT` is unset.
-* Keep logs, camera images and trajectories private. For online inference, read the [model instructions](#7-choose-a-vision-language-model) before sending any images.
-
+* **Decisions.** Open `outputs/recovery/history.json` and `sdk-mock-trace.json`. Compare `turn-01/drive/rollout.json` with `turn-03/drive/rollout.json` for the revised trajectory.
+* **Passage.** The ego must reach the final reference index without sampled collisions. The default foreground clearance is 0.5 m, checked at logged poses and ten substeps per interval. Foreground checks use oriented rectangles and background checks use scene points.
+* **Incomplete runs.** A short `--max-steps` run may end early. A stopped or exhausted AutoPlan run exits with code 2. Check `turn-*/drive/output.txt`, `turn-*/policy.log`, GPU availability and the policy interpreter. `LATTE_POLICY_TIMEOUT` allows 600 seconds per FIFO exchange here, up from the 180-second default.
+* **Data.** Keep logs, images and trajectories local. Read the [model instructions](#7-choose-a-vision-language-model) before using a remote endpoint.
 
 ## 6. Optional full bank
 
-The [full archive](https://huggingface.co/datasets/Zaiyi/LATTE-SAM3D-600) retains all 600 reconstructions. The [shortlist](https://huggingface.co/datasets/Zaiyi/LATTE-SAM3D-600/blob/main/resources/SAM3D_600/curated.csv) covers 21 categories. See the [data guide](https://huggingface.co/datasets/Zaiyi/LATTE-SAM3D-600/blob/main/resources/SAM3D_600/README.md) for orientation, scale and screening notes.
+The [full archive](https://huggingface.co/datasets/Zaiyi/LATTE-SAM3D-600) is private and requires Hugging Face dataset access. The three bundled assets work independently of this bank.
 
-Use Bash from the LATTE Core root with the simulator environment active and the [Hugging Face CLI](https://huggingface.co/docs/huggingface_hub/guides/cli) installed. Run `hf auth login` if access requires authentication. Use a fresh output directory when upgrading. Previously converted checkpoints retain their original rotations and origins.
+The [shortlist](https://huggingface.co/datasets/Zaiyi/LATTE-SAM3D-600/blob/main/resources/SAM3D_600/curated.csv) spans 21 categories across the 600-object collection. See the [data guide](https://huggingface.co/datasets/Zaiyi/LATTE-SAM3D-600/blob/main/resources/SAM3D_600/README.md) for scale, orientation and selection criteria.
+
+Install the [Hugging Face CLI](https://huggingface.co/docs/huggingface_hub/guides/cli) and run `hf auth login` with an authorized account. Convert upgrades into a new directory to apply the latest calibration.
 
 ### Download the 96 selected objects
 
-The selected PLYs require about 2.20 GB. Conversion adds 10.20 GB. The installer checks each selected PLY against its catalog hash.
+Allow about 2.20 GB for PLYs and 10.20 GB for converted assets. The installer checks catalog hashes.
 
 ```bash
 repo=Zaiyi/LATTE-SAM3D-600
@@ -190,7 +206,7 @@ python -m scripts.install_sam3d_bank --bank "$bank" --verify-only
 python -m scripts.install_sam3d_bank --bank "$bank" --target resources/SAM3D_CURATED
 ```
 
-Expect `Selected 96 of 600 assets.` Pass `--asset-root resources/SAM3D_CURATED` to `agents.autoplan`. The two bundled drives work without this download.
+Expect `Selected 96 of 600 assets.` Use `--asset-root resources/SAM3D_CURATED` with `agents.autoplan`.
 
 ### Inspect the complete archive
 
@@ -202,11 +218,11 @@ python -m scripts.install_sam3d_bank --bank resources/SAM3D_600 --selection orig
 python -m scripts.install_sam3d_bank --bank resources/SAM3D_600 --include-rejected --dry-run
 ```
 
-The complete download takes about 13.69 GB. The historical filter selects 405 objects across 54 categories. `--include-rejected` selects all 600 for inspection. Replace `--dry-run` with `--target` and a fresh directory to convert either set. Allow about 46.4 GB or 63.6 GB respectively for converted data. Explicit `--ids` overrides the shortlist. IDs outside the historical filter also need `--include-rejected`.
+The full download takes about 13.69 GB. The original paper filter selects 405 objects in 54 categories. The 96-object shortlist is a later selection. `--include-rejected` selects all 600. Replace `--dry-run` with `--target` and a fresh directory to convert them (46.4 GB or 63.6 GB respectively). `--ids` overrides the shortlist. IDs outside the original filter also need `--include-rejected`.
 
 ### Replay a work zone from the shortlist
 
-After the 96-object installation, run the following command in the same shell as the bundled drives. It uses an additional reflective drum and a safety fence from the dataset.
+The 96-object set adds reflective drums and a safety fence for this replay.
 
 ```bash
 CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m agents.autoplan --backend replay \
@@ -215,7 +231,7 @@ CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m agents.autoplan --backend replay \
   --prompt "Protect a parked van with drums and a safety fence."
 ```
 
-For a smaller installation, download only the catalog and the three PLYs listed below. Stay in the repository root and choose unused target and output names.
+For a smaller installation, download just the catalog and three PLYs.
 
 ```bash
 bank=resources/SAM3D_600
@@ -227,22 +243,22 @@ python -m scripts.install_sam3d_bank --bank "$bank" --target resources/SAM3D_WOR
   --ids barrel_0001 road_work_barrier_fence_0007 delivery_van_0000
 ```
 
-In the replay command, change the asset root to `resources/SAM3D_WORKZONE`. Look for `drive_pass`, then inspect `outputs/workzone/turn-01/drive/rollout.json`.
+Rerun the replay command with `--asset-root resources/SAM3D_WORKZONE` and a fresh `--out`. Expect `drive_pass` and check `turn-01/drive/rollout.json`.
 
 ## 7. Choose a vision-language model
 
-Both live backends run the Manager, Scene Editor, pose calibration, Layout Agent and post-drive review. They send the request and visual evidence to the selected endpoint. Choose a server you trust with scene images. To prepare the shared asset bank for either command below, run `python -m scripts.install_sam3d_bank` once in the simulator environment. The replay examples use their own copies. To test the adapters without a server, see [CPU checks](#8-cpu-environment-and-tests).
+Both backends run the three agents, calibrate poses and review drives. In the simulator shell, run `python -m scripts.install_sam3d_bank` once. Use an endpoint authorized to receive your prompts and scene images. For offline adapter tests, see [CPU checks](#8-cpu-environment-and-tests).
 
 ### Qwen3-VL-32B
 
-The paper used Qwen3-VL-32B. The [Qwen adapter](../agents/qwen_api.py) calls an OpenAI-compatible Chat Completions service. LATTE does not load the model into the simulator. If you already run a server, skip the launch command. Otherwise, use a separate model environment with [vLLM and Qwen3-VL-32B-Instruct](https://huggingface.co/Qwen/Qwen3-VL-32B-Instruct) and enough GPU memory. Allow at least five images per request for the final review.
+The [Qwen adapter](../agents/qwen_api.py) connects to an OpenAI-compatible Chat Completions server. Use an existing endpoint or run [vLLM and Qwen3-VL-32B-Instruct](https://huggingface.co/Qwen/Qwen3-VL-32B-Instruct) in a separate GPU environment. Allow at least five images per request for review.
 
 ```bash
 vllm serve Qwen/Qwen3-VL-32B-Instruct --host 127.0.0.1 --port 8000 \
   --limit-mm-per-prompt '{"image":5}'
 ```
 
-From the simulator shell, set the API root and the exact model name served by the endpoint. Keep `QWEN_VL_API_KEY` empty for a local server without authentication. For a protected server, set its key privately in that variable. The Qwen client never uses the Astra key.
+In the simulator shell, set the API root and exact served model name. Leave `QWEN_VL_API_KEY` empty for an unauthenticated local server or set it privately for a protected endpoint.
 
 ```bash
 export QWEN_VL_BASE_URL=http://127.0.0.1:8000/v1
@@ -252,11 +268,11 @@ CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m agents.autoplan --backend qwen --engin
   --prompt "A delivery van ahead drives forward four metres, then stops in the lane."
 ```
 
-Set `VLM_TIMEOUT_SEC` and `VLM_MAX_TOKENS` to override the defaults of 3600 seconds and 4096 output tokens. The adapter uses temperature 0.2. Check `history.json` for the chosen backend, model and decisions. An incomplete response stops the request. Neither adapter switches providers automatically.
+Defaults are `VLM_TIMEOUT_SEC=3600`, `VLM_MAX_TOKENS=4096` and temperature 0.2. Check `history.json` for the backend, model and decisions.
 
 ### Astra
 
-In Bash, enter the key privately. The adapter reads `ASTRA_API_KEY` first and can also use `OPENAI_API_KEY`. Model access is required.
+Enter an authorized key privately. The client checks `ASTRA_API_KEY` first, then `OPENAI_API_KEY`.
 
 ```bash
 read -rsp "Astra API key " ASTRA_API_KEY
@@ -269,32 +285,32 @@ CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m agents.autoplan --backend astra --engi
 unset ASTRA_API_KEY
 ```
 
-A live run can send the prompt, asset IDs and dimensions, road estimates, camera images, maps, sampled trajectory and failure feedback to the OpenAI Responses API. Requests use `store=False` and may incur charges. Keep personal information out of prompts and asset IDs. For a private subset, point `--asset-root` at a directory containing just the objects you want to expose. Keep local outputs, secrets, weights and datasets out of Git. Runtime logs may contain local paths. Only load trusted checkpoints and policy code.
+The OpenAI Responses API can receive prompts, asset IDs and dimensions, road estimates, camera images, maps, sampled trajectories and feedback. Requests use `store=False` and may incur charges. Limit shared objects with `--asset-root`. Keep prompts and IDs free of sensitive data. Exclude credentials and local outputs from Git.
 
 ### How the loop works
 
-1. [AutoPlan](../agents/autoplan.py) observes an empty scene and asks for a complete placement. The [Qwen adapter](../agents/qwen_api.py) or [Astra adapter](../agents/astra_api.py) handles image and text requests.
-2. [Scene trials](../agents/scene_trials.py) check catalog keys, finite parameters, footprint overlap and the initial ego position. They create scaled variants in each trial directory, preserving the source bank.
-3. [The renderer](../sim/renderer.py) produces a preview. The Layout Agent checks the arrows, motion forecast, dimensions and street views. It can replace the layout, adjust scale or height, accept, or stop.
-4. [The simulator](../sim/run.py) starts the selected policy at the initial pose. UniAD or VAD supplies the trajectory to iLQR. In `--goal passage` mode, a collision, route deviation, low clearance or step limit prompts another layout when the decision budget allows.
-5. In the default `--goal scene` mode, live [visual review](../agents/visual_review.py) compares the prompt, selected camera frames, map, forecast and observed motion. A scene error (`revise`) sends the evidence back for another placement and drive within `--turns`. A truncated action can receive `partial`. A collision alone requires no edit. `scene_evaluated` records a terminal drive. Read `scene_review.json` for the visual verdict and `motion.json` for the measured trajectory checks.
+1. [AutoPlan](../agents/autoplan.py) sends the empty scene and request through the [Qwen adapter](../agents/qwen_api.py) or [Astra adapter](../agents/astra_api.py).
+2. [Scene trials](../agents/scene_trials.py) check asset keys, parameters, overlap and the starting ego pose. Scaling happens in the trial directory.
+3. [The renderer](../sim/renderer.py) previews the layout. The Layout Agent reviews headings, motion, dimensions and camera views. It can adjust the scene, accept or stop.
+4. [The simulator](../sim/run.py) runs UniAD or VAD with iLQR. In `--goal passage` mode, collisions, deviations, low clearance or step limits can trigger a retry.
+5. In `--goal scene` mode, [visual review](../agents/visual_review.py) compares the prompt with frames, map, forecast and observed motion. A `revise` verdict can trigger a new drive within `--turns`. Truncated actions may receive `partial`. A collision alone requires no edit. Check `scene_review.json` and `motion.json`.
 
-Before placement, live runs render [four labeled views](../sim/profiles.py) of each selected moving asset and unmarked model. The reviewer identifies the view where the nose points right and the view where it faces the camera. The pair must agree with each other and any known axis. A moving asset needs confidence of at least 0.8. Three rejected readings stop planning. Inspect `profiles/` and `profiles.json`. The result is bound to the checkpoint and dimension files in the saved plan. The installed bank stays unchanged.
+For moving assets and models without facing labels, the reviewer checks [four labeled views](../sim/profiles.py). The right-facing and camera-facing views must agree with each other and any known axis. Moving assets need confidence of at least 0.8. Three rejected readings stop planning. Inspect `profiles/` and `profiles.json`. The plan ties each result to its checkpoint and dimensions.
 
-To exercise this path without a key, install the bundled assets and run the following in the simulator environment. The local SDK mock intentionally gives inconsistent views, corrects them, then requests a second drive after a two-metre initial run. The final van should travel four metres and stop. This tests the integration with scripted visual decisions.
+This offline check uses the shared bank. Scripted replies first disagree on orientation, then correct it. After a two-metre drive, the reviewer asks for the full four metres and a stop.
 
 ```bash
 CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m scripts.offline_astra_check --engine drive \
   --motion-review --ad-cuda "$POLICY_GPU" --out outputs/motion-review
 ```
 
-Each proposal replaces the full object list. Coordinates are metres in the initial ego frame, X right and Z forward. Yaw is in radians. See [directions and motion](METHODS.md#directions-and-motion) for headings. Local dimensions follow X span, Z span and height. The uniform scale is relative to the calibrated runtime object. Positive `lift_m` raises the object from estimated contact. See the [van](../examples/van_review.json), [bench](../examples/bench_review.json) and [collision recovery](../examples/cones_recovery.json) decisions.
+Each proposal replaces the entire object list. Use metres, X right, Z forward and yaw in radians. See [directions and motion](METHODS.md#directions-and-motion) for headings. Dimensions are local X span, Z span and height. Scale is relative to the calibrated asset. Positive `lift_m` raises it. See the [van](../examples/van_review.json), [bench](../examples/bench_review.json) and [collision recovery](../examples/cones_recovery.json) examples.
 
-Pass a prior `history.json` as `--responses` with `--backend replay`. Keep the same prompt, asset bank, policy and engine. Replay restores saved role choices and any visual verdicts. It reruns optimization, simulation and pose checks. A review marked `"source":"replay"` describes the earlier decision. Inspect the new trajectory for differences.
+For `--backend replay`, pass a previous `history.json` as `--responses`. Keep the same prompt, bank, policy and engine. Replay restores decisions and reruns optimization, simulation and pose checks. A `"source":"replay"` verdict belongs to the original run. Check the new trajectory separately.
 
 ## 8. CPU environment and tests
 
-Start at the repository root with Python 3.11 or 3.12. Use a fresh output name for each run.
+Start a fresh shell at the repository root with Python 3.11 or 3.12.
 
 ```bash
 python3 -m venv .venv
@@ -305,9 +321,9 @@ python -m agents.autoplan --out outputs/demo
 python -m pytest -q tests
 ```
 
-On Windows, use `python -m venv .venv` and activate with `.\.venv\Scripts\Activate.ps1` in PowerShell. The scripted demo needs no API key, GPU or dataset. A synthetic van blocks a straight path. The second proposal changes its rotation, size and location. Expect `replan_required` followed by `toy_pass`. Open `outputs/demo/history.json` and the two `turn-*/map.png` files. Additional tests use PyTorch and plyfile. See [SCLO on CPU](METHODS.md#run-sclo-on-cpu).
+On Windows, create the environment with `python -m venv .venv` and run `.\.venv\Scripts\Activate.ps1` in PowerShell. The offline demo moves a van blocking the route. Expect `replan_required`, then `toy_pass`. Inspect `outputs/demo/history.json` and both `turn-*/map.png` files. For tests requiring PyTorch and plyfile, see [SCLO on CPU](METHODS.md#run-sclo-on-cpu).
 
-The optional checks below exercise EIS and both SDK request formats. Local HTTP mocks verify image inputs and feedback after the first collision. Neither test needs model weights or a key.
+The optional checks below run EIS and test both SDKs with local HTTP mocks.
 
 ```bash
 python -m scripts.debug_eis_demo

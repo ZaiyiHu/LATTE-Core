@@ -1,12 +1,12 @@
 # Build a missing object
 
-Use this workflow when the installed bank lacks a requested object. The [four-cone example](METHODS.md#run-sclo-in-hugsim) runs independently of this optional stack.
+Turn a reference photo into a new Gaussian splat. The [four-cone example](METHODS.md#run-sclo-in-hugsim) also runs with the bundled assets.
 
 ## 1. Prepare separate inference environments
 
-Start with the [Linux simulator environment](RUN.md). Install [SAM 3](https://github.com/facebookresearch/sam3/tree/757bbb0206a0b68bee81b17d7eb4877177025b2f) and [SAM 3D Objects](https://github.com/facebookresearch/sam-3d-objects/tree/afdf6a31522d038c44c68a0bb57aa68827380797) in their own environments following their installation instructions. Obtain the respective checkpoint permissions from [SAM 3](https://huggingface.co/facebook/sam3) and [SAM 3D Objects](https://huggingface.co/facebook/sam-3d-objects). The reconstruction worker needs the full pipeline and its dependent weights.
+Set up the [Linux simulator environment](RUN.md). Install [SAM 3](https://github.com/facebookresearch/sam3/tree/757bbb0206a0b68bee81b17d7eb4877177025b2f) and [SAM 3D Objects](https://github.com/facebookresearch/sam-3d-objects/tree/afdf6a31522d038c44c68a0bb57aa68827380797) in separate environments using their pinned instructions. Request checkpoint access for [SAM 3](https://huggingface.co/facebook/sam3) and [SAM 3D Objects](https://huggingface.co/facebook/sam-3d-objects). Download the full SAM 3D pipeline and its dependent weights.
 
-Return to the simulator shell at the LATTE root. Set the five paths below to your installations. For a reference pool with several candidates, install Sentence Transformers in the simulator environment and cache [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2), or set `ASSET_RAG_MODEL` to a local snapshot. A single candidate skips ranking.
+Return to the LATTE root in the simulator shell. Adjust the five paths below. For one photo, skip the final two commands. For several, install Sentence Transformers, then cache [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) or set `ASSET_RAG_MODEL` to a local snapshot.
 
 ```bash
 export SAM3_ROOT="$PWD/external/sam3"
@@ -22,7 +22,7 @@ python -m pip check
 
 ### Preload the reconstruction backbones
 
-The pinned pipeline also calls [MoGe](https://huggingface.co/Ruicheng/moge-vitl) and [DINOv2 ViT-L/14 with registers](https://github.com/facebookresearch/dinov2/tree/7764ea0f912e53c92e82eb78a2a1631e92725fc8). On a machine with restricted network access, cache the MoGe snapshot and prepare DINOv2 before running SAM 3D. Set absolute paths so that the separate worker can change directories. Skip the download commands for existing installations.
+The pipeline uses [MoGe](https://huggingface.co/Ruicheng/moge-vitl) and [DINOv2 ViT-L/14 with registers](https://github.com/facebookresearch/dinov2/tree/7764ea0f912e53c92e82eb78a2a1631e92725fc8). For offline use, preload both with the Hugging Face CLI and Torch Hub paths below. Use absolute paths because workers change directories. Skip downloads for cached files.
 
 ```bash
 export DINOV2_ROOT="$PWD/external/dinov2"
@@ -36,19 +36,19 @@ echo "36e4deffbaef061a2576705b0c36f93621e2ae20bf6274694821b0b492551b51  $TORCH_H
 hf download Ruicheng/moge-vitl
 ```
 
-With `DINOV2_ROOT` set, the lift worker loads DINO from the local checkout. An offline Hugging Face cache alone does not configure Torch Hub. For shared systems, `LATTE_IGAC_GPU_FRACTION` optionally caps each worker's PyTorch allocator as a fraction of total device memory.
+`DINOV2_ROOT` selects the local DINOv2 checkout. Keep its weights under `TORCH_HOME`. The Hugging Face cache covers MoGe separately.
 
-By default the worker stores inactive modules in host RAM and moves the depth, shape, appearance and decoding stages onto the GPU in sequence. Allow additional host memory and transfer time. With enough free VRAM, set `export LATTE_IGAC_OFFLOAD=0` before step 3 to keep the models on the GPU. Both modes target the pinned SAM 3D revision and decode only Gaussian splats. LATTE does not use the mesh or mesh-based pose refinement.
+The worker moves each stage from host RAM to the GPU in sequence and decodes Gaussian splats. If VRAM allows, set `export LATTE_IGAC_OFFLOAD=0` before step 3 to keep the models on GPU. On shared GPUs, `LATTE_IGAC_GPU_FRACTION` caps each worker’s PyTorch allocator as a fraction of device memory.
 
 ## 2. Choose references
 
-Start with a clear photo you can use. For optional web discovery, the command below queries Wikimedia Commons and lists candidate source pages. It sends the query to Commons. Inspect the source, permissions and object quality before choosing a photo. Add `--fetch` with a fresh output folder to save candidates locally.
+Choose a clear photo you have permission to use. This optional search sends your query to Wikimedia Commons. Review source pages, permissions and image quality. Add `--fetch` with a fresh output directory to save candidates.
 
 ```bash
 python -m scripts.reference_search "traffic cone" --out outputs/discovery
 ```
 
-Place a photo at `resources/references/cone.jpg` and save this JSON as `resources/references/cone.json`. Image paths are relative to the spec file. The box is normalized left, top, right, bottom. The example uses the whole image. Choose a crop with a little room around the complete object.
+Save the photo as `resources/references/cone.jpg` and this spec as `resources/references/cone.json`. Image paths are relative to the spec. The normalized box gives left, top, right and bottom. This example uses the full frame. Leave a small margin around the object.
 
 ```json
 {
@@ -63,7 +63,9 @@ Place a photo at `resources/references/cone.jpg` and save this JSON as `resource
 }
 ```
 
-For several photos, add entries or copy the reviewed `references` array from `candidates.json`. MiniLM ranks captions against the query by normalized embedding similarity. It does not inspect image pixels. To have a model localize the object and refine the mask prompt, configure [Qwen](RUN.md#qwen3-vl-32b) and add `--qwen-crop`, or configure [Astra](RUN.md#astra) and add `--astra-crop`. This sends the chosen image and query to that model. The default uses the supplied box and prompt locally.
+For multiple photos, add entries from `candidates.json` and adjust their image paths. MiniLM ranks captions by similarity to the query.
+
+By default, LATTE uses the supplied box and mask prompt locally. To have a model choose them, use [Qwen](RUN.md#qwen3-vl-32b) with `--qwen-crop` or [Astra](RUN.md#astra) with `--astra-crop`. Both options send the selected image and query to the chosen endpoint.
 
 ## 3. Reconstruct and register
 
@@ -72,13 +74,15 @@ CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m scripts.igac resources/references/cone
   --asset-root resources/NEW_BANK --out outputs/new-cone
 ```
 
-Inspect `crop.png`, `0.png` and `splat.ply` in the output folder. The [workers](../scripts/igac_worker.py) segment with SAM 3, then reconstruct from the image and mask with SAM 3D Objects at seed 42. An empty or full-frame mask stops the build. The [installer](../scripts/igac.py) sets scale from the nominal height, aligns elongated footprints to X and applies the optional yaw offset. Inspect both ends before assigning a facing label. For an object of unknown orientation, use `unknown`.
+Check `crop.png`, the mask `0.png` and `splat.ply`. The [workers](../scripts/igac_worker.py) run SAM 3 segmentation and SAM 3D reconstruction with seed 42. If the mask is empty or fills the frame, adjust the crop or prompt and use a new output directory.
 
-The runtime folder `resources/NEW_BANK/traffic_cone_9000/` contains `gs.pth`, `wlh.json` and `asset.json`. Existing IDs are protected. Keep all reference images and intermediate files local.
+The [installer](../scripts/igac.py) scales to the specified height, aligns elongated footprints with X and applies the yaw offset. Check both ends before labeling the front. Use `unknown` if unsure.
+
+Find `gs.pth`, `wlh.json` and `asset.json` under `resources/NEW_BANK/traffic_cone_9000/`. Choose an unused ID for each build. Keep reference images and intermediate files local.
 
 ## 4. Drive with the new object
 
-Use the same four-cone plan, replacing the bundled ID with the new one. The following commands run in Bash.
+Replace the bundled cone ID in the four-cone plan and replay it.
 
 ```bash
 sed 's/traffic_cone_0000/traffic_cone_9000/g' examples/sclo_plan.json > outputs/custom-plan.json
@@ -91,7 +95,7 @@ CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m agents.autoplan --backend replay --eng
 
 ## 5. Let the Scene Editor fill an empty bank
 
-For a separate integration test, start with a new bank. This command uses the plan and review files from step 4 and stops after rendering. It runs reconstruction again. Expect `Registered traffic_cone_9000` followed by `render_approved`.
+To test automatic registration, reuse step 4’s files with a fresh bank. This rebuilds the object and stops at the preview. Expect `Registered traffic_cone_9000` followed by `render_approved`.
 
 ```bash
 CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m agents.autoplan --backend replay --engine render \
@@ -100,4 +104,4 @@ CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m agents.autoplan --backend replay --eng
   --prompt "Place four spaced cones on the right side of the road." --out outputs/editor-build
 ```
 
-Repeat `--igac` for additional missing categories. Only explicitly supplied specs can trigger a build. With `--backend qwen` or `--backend astra`, omit the transcript files to let the three agents make the decisions. A change in shape or heading may require a revised proposal.
+Repeat `--igac` for each missing category. The Editor builds only from supplied specs. For live planning, use `--backend qwen` or `--backend astra` and omit `--plan` and `--responses`.

@@ -1,10 +1,10 @@
-# Bonus · Refine one object in a recorded drive
+# Bonus · Video refinement
 
-Make a front-camera preview from a completed LATTE drive. Pick one inserted object, review seven diffusion edits of a reference crop, then project your choice onto the visible surface across the clip. The source video, 3D assets, policy inputs, BEV and scores stay unchanged.
+Create a separate front-camera video after a drive. Diffusion edits one reference crop. The renderer projects the chosen texture through the clip using object motion, depth and visibility. The original recording, policy inputs and scores stay unchanged.
 
-## 1. Extract the object
+## 1. Extract an object
 
-Start with a [completed Waymo drive](../docs/RUN.md#evaluate-a-van-scene). Run from the repository root with the simulator environment and reconstruction still available. Use a fresh output directory for each command.
+Complete the [moving van drive](../docs/RUN.md#evaluate-a-van-scene). Run from the repository root with the same reconstruction and a fresh output directory for each step.
 
 ```bash
 source .venv-sim/bin/activate
@@ -14,11 +14,11 @@ CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m bonus.extract "$TURN" \
   --object-id 1 --out outputs/van-track
 ```
 
-Use the integer `id` from `placements.json`. Extraction replays the recorded poses and controllers, checks the front view against the camera mosaic, and stores per-frame images, masks, depth and camera-relative poses. If you moved the reconstruction, pass `--hugsim-root` with the same data root you used for the drive.
+Choose an `id` from `placements.json`. The extractor replays the poses, checks the camera mosaic and saves images, masks, depth and poses. For a custom data root, pass `--hugsim-root`.
 
-## 2. Preview the choices
+## 2. Preview seven textures
 
-Use a separate Python 3.10 environment for diffusion. The following versions were used on Linux with an NVIDIA GPU. Set `SD_MODEL` to a local **Stable Diffusion 2.1 Base** Diffusers directory with `model_index.json` and safetensors weights. Obtain the weights separately under their model terms. The command reads local files only.
+Use a separate Python 3.10 environment on Linux with an NVIDIA GPU. Point `SD_MODEL` to a local **Stable Diffusion 2.1 Base** Diffusers folder with `model_index.json` and safetensors weights. Obtain the model separately under its own terms.
 
 ```bash
 deactivate
@@ -34,19 +34,19 @@ CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m bonus.refine preview outputs/van-track
   --description "rear view of a white commercial cargo van, twin closed metal doors, black door handles, vertical red tail lamps, black bumper"
 ```
 
-Open `outputs/van-options/preview.png`. The first tile shows the original. Compare the numbered options for direction, shape, lights, lettering and small parts. The ranking uses edges, detail and color. A high score can still put a windshield on the back of a bus.
+Open `outputs/van-options/preview.png`. Compare each numbered tile with the original. Check the facing direction, lights and markings. The ranking uses detail and color, so a sharp image can still show the wrong side.
 
-Describe the parts you can actually see. If the automatic crop is unhelpful, retry with a different output directory and, for example, `--frame 0 --context 1.7`. Frame numbers start at zero. The tool skips small and edge-clipped references. If none of the options preserve the object, keep the original.
+Describe visible parts. To try another reference, add `--frame 0 --context 1.7` and change `--out`. Frames start at zero. Pick a larger object away from the edge if no reference qualifies.
 
-## 3. Render a separate video
+## 3. Export your choice
 
-Replace `1` with the number you selected. This step runs on CPU.
+Replace `1` with the selected tile number. This step runs on CPU.
 
 ```bash
 python -m bonus.refine render outputs/van-track \
   --options outputs/van-options --choice 1 --out outputs/van-preview
 ```
 
-Play `outputs/van-preview/refined.mp4` at the recorded frame rate. Check close passes, turns and occlusions. The renderer uses object motion and depth to reuse one texture. It keeps the original pixels where it cannot match a surface. Newly visible sides can stretch, and generated markings or lights can change the apparent meaning of a scene. Use the original recording for evaluation.
+Play `outputs/van-preview/refined.mp4` and inspect turns and occlusions. A single texture can stretch at large viewpoint changes. Use the original recording for evaluation.
 
-`summary.json` records the selected frame, description, seed, strength, frame count and per-frame blend coverage. Run `python -m unittest bonus.test_refine` for the offline geometry and video checks. These checks require only NumPy and OpenCV.
+`summary.json` stores the reference, description, seed, strength and per-frame coverage. Run `python -m unittest bonus.test_refine` with NumPy and OpenCV for the offline checks.

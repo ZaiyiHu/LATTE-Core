@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://zaiyihu.github.io/LATTE-ProjectPage/"><img src="docs/media/latte.png" width="310" alt="LATTE"></a>
+  <a href="https://zaiyihu.github.io/LATTE-ProjectPage/"><img src="docs/media/latte.png" width="300" alt="LATTE"></a>
 </p>
 
 <p align="center">
@@ -10,42 +10,22 @@
 <p align="center">
   <a href="https://zaiyihu.github.io/LATTE-ProjectPage/"><img src="docs/media/project.svg" alt="Project page"></a>
   <a href="https://doi.org/10.1145/3767308.3835614"><img src="docs/media/paper.svg" alt="ACM paper"></a>
-  <a href="https://huggingface.co/datasets/Zaiyi/LATTE-SAM3D-600"><img src="docs/media/assets.svg" alt="600 assets on Hugging Face"></a>
+  <a href="#asset-collection"><img src="docs/media/assets.svg" alt="Asset collection"></a>
   <a href="#citation"><img src="docs/media/cite.svg" alt="BibTeX"></a>
 </p>
 
-LATTE turns a text prompt into a 3D driving scene. It places objects on a reconstructed street, checks the layout and tests it in closed-loop simulation.
-
-**LATTE Core v4.4** · [Three-agent workflow](docs/METHODS.md) · [Build an asset](docs/IGAC.md) · [Optimize a layout](docs/METHODS.md#run-sclo-on-cpu) · [Drive on Linux](docs/RUN.md) · [Validation](docs/VALIDATION.md)
-
-The Manager parses the request, the Scene Editor resolves assets and the Layout Agent proposes poses. SCLO refines the layout before simulation. Replay saved decisions locally or use [Qwen3-VL-32B](docs/RUN.md#qwen3-vl-32b) or [Astra](docs/RUN.md#astra) for new prompts. [Choose a Waymo road](docs/RUN.md#choose-a-waymo-road) by ID or scenario file.
-
-## One street, two drives
+**LATTE** turns a prompt into a 3D driving scene. Three agents select assets and plan the layout. SCLO refines the poses, then UniAD or VAD drives through the scene in HUGSIM.
 
 | [Cone corridor](examples/corridor_review.json) | [Curbside delivery](examples/roadside_review.json) |
-| :--- | :--- |
-| ![Two rows of cones curve along the street](docs/media/corridor.png) | ![A delivery van, cones and a bench line the right curb](docs/media/roadside.png) |
-| Create a winding lane with eight pairs of cones. | Park a van by the curb and leave room to pass. |
+| :---: | :---: |
+| ![Two rows of cones form a winding lane](docs/media/corridor.png) | ![A van, cones and a bench line the right curb](docs/media/roadside.png) |
+| *Create a winding lane with eight pairs of cones.* | *Park a van by the curb and leave room to pass.* |
 
-Both examples use fixed object poses. UniAD and iLQR compute the trajectory as the car moves.
-
-**[Try a moving van](docs/RUN.md#evaluate-a-van-scene)** · A delivery van drives four metres ahead and stops in the lane. Replay it with UniAD or VAD. [Visual review](docs/RUN.md#how-the-loop-works) checks the front of the model, previews the motion and compares the drive with the prompt. SCLO preserves the requested travel direction.
-
-## Asset collection
-
-[![Twelve rotating SAM 3D reconstructions, including a van, bench, hydrant, forklift and signal](docs/media/gallery.gif)](https://zaiyihu.github.io/LATTE-ProjectPage/#assets)
-
-**96 selected objects across 21 categories** · [Browse the shortlist](https://huggingface.co/datasets/Zaiyi/LATTE-SAM3D-600/blob/main/resources/SAM3D_600/curated.csv) · [Drive through a work zone](docs/RUN.md#replay-a-work-zone-from-the-shortlist)
-
-The complete archive preserves 600 Gaussian assets across 60 categories, including partial and misclassified reconstructions. The gallery samples the archive at individual scales. The two drives together use the bundled [cone, van and bench](examples/assets/catalog.json).
-
-[Explore 60 objects in 360°](https://zaiyihu.github.io/LATTE-ProjectPage/#assets) · [Get the dataset on Hugging Face](https://huggingface.co/datasets/Zaiyi/LATTE-SAM3D-600) · [Full collection setup](docs/RUN.md#6-optional-full-bank)
-
-[Read the closed-loop checks](docs/VALIDATION.md) for the tested layouts, collision recovery and geometry changes.
+[Replay these drives](docs/RUN.md#3-replay-the-bundled-examples) · [Choose a Waymo road](docs/RUN.md#choose-a-waymo-road) · [Paper to code](docs/METHODS.md#paper-to-code) · [Validation](docs/VALIDATION.md)
 
 ## Quick start
 
-**CPU demo** · Use Python 3.11 or 3.12 in a fresh environment. The planner moves a van out of the way on its second attempt. Look for `replan_required` followed by `toy_pass`.
+**CPU demo** · From the repository root, use a fresh Python 3.11 or 3.12 environment.
 
 ```bash
 python -m pip install -r requirements-cpu.txt
@@ -53,35 +33,42 @@ python -m scripts.install_sam3d_bank --verify-only
 python -m agents.autoplan --out outputs/demo
 ```
 
-**Try the optimizer** · [Run the four-cone example on CPU](docs/METHODS.md#run-sclo-on-cpu). Start with two overlapping cones, inspect the corrected footprints and compare the costs in `sclo.json`.
+In `outputs/demo/`, compare `turn-01/map.png` and `turn-03/map.png` to see the van move. Look for `replan_required` followed by `toy_pass`. Next, [optimize a four-cone layout](docs/METHODS.md#run-sclo-on-cpu).
 
-**Closed-loop drives** · Follow the [Linux GPU setup](docs/RUN.md) for the Waymo reconstruction and your chosen policy. Run the moving van with UniAD or replace `uniad` with `vad`. To change roads, add `--waymo-scene 881121006469` after installing that reconstruction. Omit the flag for the original road.
+**Closed-loop drive** · Complete the [Linux GPU setup](docs/RUN.md) and replay the moving van with saved agent decisions.
+
+> A delivery van ahead drives forward four metres, then stops in the lane.
 
 ```bash
 CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m scripts.reproduce --scene moving_van \
   --drive --policy uniad --ad-cuda "$POLICY_GPU" --out outputs/moving-uniad
 ```
 
-Open `outputs/moving-uniad/run/turn-01/scene_check.json`. In the same turn folder, play `drive/video.mp4` and [`drive/bev2d_simulation.mp4`](docs/RUN.md#read-the-synchronized-views) side by side. Red points mark vehicles in the reconstruction. `scene_evaluated` means the policy reached a terminal event. A collision is a recorded outcome and leaves the requested scene intact.
+Open `outputs/moving-uniad/run/turn-01/drive/` and play `video.mp4` alongside [`bev2d_simulation.mp4`](docs/RUN.md#read-the-synchronized-views). The scene check records the van’s motion separately from the driving policy’s outcome.
 
-For the two passage tests shown above, use UniAD.
+[Try VAD](docs/RUN.md#evaluate-a-van-scene) · [Plan with Qwen3-VL-32B](docs/RUN.md#qwen3-vl-32b) · [Plan with Astra](docs/RUN.md#astra)
 
-```bash
-CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m scripts.reproduce \
-  --scene corridor --drive --ad-cuda "$POLICY_GPU" --out outputs/corridor
-CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m scripts.reproduce \
-  --scene roadside --drive --ad-cuda "$POLICY_GPU" --out outputs/roadside
-```
+## Bonus · Video refinement
 
-Look for `drive_pass` and open `run/turn-01/drive/video.mp4` inside each output folder.
+Refine one object in a recorded front view. Each pair shows the **original on the left** and the **diffusion preview on the right**.
 
-[Preview on one GPU](docs/RUN.md#3-replay-the-bundled-examples) · [Test collision recovery](docs/RUN.md#4-test-collision-recovery) · [Use Qwen3-VL-32B](docs/RUN.md#qwen3-vl-32b) · [Use Astra](docs/RUN.md#astra)
+| Ambulance | Taxi |
+| :---: | :---: |
+| ![Ambulance before and after refinement](docs/media/refine-ambulance.gif) | ![Taxi before and after refinement](docs/media/refine-taxi.gif) |
+| **Cargo van** | **Delivery van** |
+| ![Yellow cargo van before and after refinement](docs/media/refine-cargo.gif) | ![White delivery van before and after refinement](docs/media/refine-van.gif) |
 
-**[Bonus · Refine a recorded drive](bonus/README.md)** · Review seven diffusion edits of one object and export a separate front-camera video.
+**Off by default.** After a drive, [extract a track, preview seven textures and export your choice](bonus/README.md) to `refined.mp4`. The policy sees the original frames.
+
+## Asset collection
+
+[![Rotating SAM 3D reconstructions from the LATTE collection](docs/media/gallery.gif)](https://zaiyihu.github.io/LATTE-ProjectPage/#assets)
+
+The [cone, van and bench](examples/assets/catalog.json) ship with the code. The [private collection](docs/RUN.md#6-optional-full-bank) contains 600 reconstructions across 60 categories and a 96-object shortlist.
+
+[Explore 60 objects in 360°](https://zaiyihu.github.io/LATTE-ProjectPage/#assets) · [Build an asset with IGAC](docs/IGAC.md)
 
 ## Citation
-
-If you use LATTE in your research, please cite our [ACM Multimedia paper](https://doi.org/10.1145/3767308.3835614).
 
 ```bibtex
 @inproceedings{hu2026latte,
@@ -95,16 +82,10 @@ If you use LATTE in your research, please cite our [ACM Multimedia paper](https:
 }
 ```
 
-## License
-
-The [MIT license](LICENSE) covers original LATTE code. [Third-party notices and asset terms](docs/THIRD_PARTY.md) apply separately.
-
 ## Acknowledgments
 
-We thank the [SAM 3](https://github.com/facebookresearch/sam3) and [SAM 3D Objects](https://github.com/facebookresearch/sam-3d-objects) teams for the asset tools, the [HUGSIM](https://github.com/hyzhou404/HUGSIM) team for open-sourcing the simulator and scene reconstructions that power LATTE’s closed-loop drives. We also thank the [UniAD](https://github.com/OpenDriveLab/UniAD) team for the driving policy.
+Thanks to [HUGSIM](https://github.com/hyzhou404/HUGSIM) for the simulator and scene reconstructions, [SAM 3](https://github.com/facebookresearch/sam3) and [SAM 3D Objects](https://github.com/facebookresearch/sam-3d-objects) for asset creation, and [UniAD](https://github.com/OpenDriveLab/UniAD), [VAD](https://github.com/hustvl/VAD) and [VAD_SIM](https://github.com/hyzhou404/VAD_SIM) for the driving policies.
 
-Thanks also to the [VAD authors](https://github.com/hustvl/VAD) and the [VAD_SIM maintainers](https://github.com/hyzhou404/VAD_SIM) for the second driving policy.
+[MIT license for LATTE code](LICENSE) · [Software credits, Waymo attribution and asset terms](docs/THIRD_PARTY.md)
 
-[HUGSIM license](licenses/HUGSIM.txt) · [Apache 2.0](licenses/UniAD.txt) · [Data and software credits](docs/THIRD_PARTY.md)
-
-> <sub>We used GPT Astra to extract this code from the original LATTE source, so some implementation details may differ.</sub>
+> <sub>We used GPT Astra to extract LATTE Core from the research code. Some implementation details may differ.</sub>

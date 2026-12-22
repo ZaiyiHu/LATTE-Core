@@ -10,7 +10,7 @@ Original LATTE software is distributed under the [MIT license](../LICENSE). The 
 
 ## Scene and media
 
-The example driving views use a [HUGSIM reconstruction](https://huggingface.co/datasets/XDimLab/HUGSIM) of a [Waymo Open Dataset](https://waymo.com/open/) scene. See the [Waymo terms](https://waymo.com/open/terms/) and the provider's terms before using or redistributing scene material. The reconstruction and policy checkpoints are external inputs.
+The driving examples and comparison GIFs show research illustrations from [HUGSIM reconstructions](https://huggingface.co/datasets/XDimLab/HUGSIM) of the [Waymo Open Dataset](https://waymo.com/open/). The [Waymo Dataset License Agreement for Non-Commercial Use](https://waymo.com/open/terms/) governs use of the dataset and its derivatives. Scene files and policy checkpoints are separate downloads.
 
 ```bibtex
 @misc{waymo_open_dataset,
@@ -20,4 +20,8 @@ The example driving views use a [HUGSIM reconstruction](https://huggingface.co/d
 }
 ```
 
-The bundled PLYs and object previews are reconstructions from web images using [SAM 3D Objects](https://github.com/facebookresearch/sam-3d-objects). The source photographs are excluded. The LATTE software license grants no rights to the PLYs, rendered images, logos, original imagery, external datasets or model weights. Image-level redistribution permissions are unverified. See the [asset collection](https://huggingface.co/datasets/Zaiyi/LATTE-SAM3D-600) for processing and selection details.
+## Assets and refinement
+
+The three example PLYs and object previews use [SAM 3D Objects](https://github.com/facebookresearch/sam-3d-objects) reconstructions from web images. Source photographs stay outside the repository. See the [asset guide](RUN.md#6-optional-full-bank) for the full collection.
+
+The optional [video tool](../bonus/README.md) uses Stable Diffusion 2.1 Base through [Diffusers](https://github.com/huggingface/diffusers). Obtain weights under the model provider’s terms. The MIT license for LATTE code excludes assets, imagery, branding, datasets and model weights.

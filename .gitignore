@@ -67,3 +67,7 @@
 !/bonus/
 !/bonus/*.py
 !/bonus/README.md
+!/docs/media/refine-ambulance.gif
+!/docs/media/refine-taxi.gif
+!/docs/media/refine-cargo.gif
+!/docs/media/refine-van.gif
