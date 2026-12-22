@@ -10,7 +10,7 @@
 <p align="center">
   <a href="https://zaiyihu.github.io/LATTE-ProjectPage/"><img src="docs/media/project.svg" alt="Project page"></a>
   <a href="https://doi.org/10.1145/3767308.3835614"><img src="docs/media/paper.svg" alt="ACM paper"></a>
-  <a href="#asset-collection"><img src="docs/media/assets.svg" alt="Asset collection"></a>
+  <a href="https://huggingface.co/datasets/Zaiyi/LATTE-SAM3D-600"><img src="docs/media/assets.svg" alt="Asset collection"></a>
   <a href="#citation"><img src="docs/media/cite.svg" alt="BibTeX"></a>
 </p>
 
@@ -62,7 +62,7 @@ Compare the original front view on the **left** with the diffusion preview on th
 
 [![Rotating SAM 3D reconstructions from the LATTE collection](docs/media/gallery.gif)](https://zaiyihu.github.io/LATTE-ProjectPage/#assets)
 
-The cone, van and bench come with the code. The private collection contains 600 assets across 60 categories, including 96 selected examples.
+The cone, van and bench come with the code. The full collection contains 600 assets across 60 categories, including 96 selected examples.
 
 Select the gallery for 360° views, or [build an asset](docs/IGAC.md) from a photo with IGAC.
 

@@ -188,11 +188,11 @@ The first drive intentionally collides. Expect `replan_required`, then `drive_pa
 
 ## 6. Optional full bank
 
-The [full archive](https://huggingface.co/datasets/Zaiyi/LATTE-SAM3D-600) is private and requires Hugging Face dataset access. The three bundled assets work independently of this bank.
+The [full archive](https://huggingface.co/datasets/Zaiyi/LATTE-SAM3D-600) is optional. LATTE Core includes three example assets.
 
 The [shortlist](https://huggingface.co/datasets/Zaiyi/LATTE-SAM3D-600/blob/main/resources/SAM3D_600/curated.csv) spans 21 categories across the 600-object collection. See the [data guide](https://huggingface.co/datasets/Zaiyi/LATTE-SAM3D-600/blob/main/resources/SAM3D_600/README.md) for scale, orientation and selection criteria.
 
-Install the [Hugging Face CLI](https://huggingface.co/docs/huggingface_hub/guides/cli) and run `hf auth login` with an authorized account. Convert upgrades into a new directory to apply the latest calibration.
+Install the [Hugging Face CLI](https://huggingface.co/docs/huggingface_hub/guides/cli). Convert upgrades into a new directory to apply the latest calibration.
 
 ### Download the 96 selected objects
 
