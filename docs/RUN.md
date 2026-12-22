@@ -84,6 +84,21 @@ bash sim/policy.sh "$POLICY_GPU" --check uniad  # for UniAD
 bash sim/policy.sh "$POLICY_GPU" --check vad    # for VAD
 ```
 
+### Choose a Waymo road
+
+`--scene` selects the edit (for example `moving_van`). `--waymo-scene` selects the road for `scripts.reproduce`, `agents.autoplan` and `sim.run`. The default is `113792265837_0_200`. Choose an ID from [22 starting poses](../examples/scenarios/waymo/easy-00.json). Each row gives X, Z and yaw in degrees, with initial speed 1 m/s and steering 0. Install only the reconstructions you want to use.
+
+For example, place `cfg.yaml`, `ground_param.pkl` and `scene.pth` in `resources/HUGSIM_data/scenes/881121006469_0_200/`. This road starts at (33, 20) with a 70° heading.
+
+```bash
+CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m scripts.reproduce --scene moving_van \
+  --waymo-scene 881121006469 --drive --ad-cuda "$POLICY_GPU" --out outputs/van-8811
+```
+
+The short ID and `881121006469_0_200` select the same reconstruction. To use an existing data tree, pass `--hugsim-root /path/to/HUGSIM_data`. An installed `scenarios/waymo/scene-<id>-easy-00.yaml` takes precedence over the bundled pose. You can also pass `--waymo-scene path/to/scenario.yaml` directly. Start from the [example YAML](../examples/scenarios/waymo/scene-113792265837-easy-00.yaml) and use the reconstruction's own `scene_name`, `start_ab`, `start_euler` (planar yaw only), `start_velo` and `start_steer`. Leave `plan_list` empty so LATTE supplies the actors. An unknown ID needs a matching scenario file.
+
+The selected start is saved in `waymo.json` alongside `history.json` and reused for every preview, drive and retry. An AutoPlan history replay uses the recorded start unless you explicitly choose another road. The saved layout, BEV, waypoints and rollout all use the same initial frame. The ego starts at (0, 10) facing +Z. The renderer maps each object back into the reconstruction, and the policy sees the native camera poses. A saved layout can land outside the drivable area on a different road. Inspect the preview or create a new layout for that road.
+
 ## 3. Replay the bundled examples
 
 The three PLY files live under `examples/assets/<category>/<id>/splat.ply`. The simulator reads a converted copy of each asset. The following commands create the copies under their own `--out` directories. Leave these directories empty by choosing unused names. All commands run from the extracted repository root.
@@ -235,7 +250,7 @@ CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m scripts.offline_astra_check --engine d
   --motion-review --ad-cuda "$POLICY_GPU" --out outputs/motion-review
 ```
 
-Each proposal replaces the full object list. Coordinates are world metres, X right and Z forward. Yaw is in radians. See [directions and motion](METHODS.md#directions-and-motion) for world headings. Local dimensions follow X span, Z span and height. The uniform scale is relative to the calibrated runtime object. Positive `lift_m` raises the object from estimated contact. See the [van](../examples/van_review.json), [bench](../examples/bench_review.json) and [collision recovery](../examples/cones_recovery.json) decisions.
+Each proposal replaces the full object list. Coordinates are metres in the initial ego frame, X right and Z forward. Yaw is in radians. See [directions and motion](METHODS.md#directions-and-motion) for headings. Local dimensions follow X span, Z span and height. The uniform scale is relative to the calibrated runtime object. Positive `lift_m` raises the object from estimated contact. See the [van](../examples/van_review.json), [bench](../examples/bench_review.json) and [collision recovery](../examples/cones_recovery.json) decisions.
 
 Pass a prior `history.json` as `--responses` with `--backend replay`. Keep the same prompt, asset bank, policy and engine. Replay restores saved role choices and any visual verdicts. It reruns optimization, simulation and pose checks. A review marked `"source":"replay"` describes the earlier decision. Inspect the new trajectory for differences.
 

@@ -47,11 +47,11 @@ python -m scripts.check_rollout outputs/four-drive/turn-01
 | Section 3.3 SCLO | Optimize the full proposal and check footprint validity before rendering | [Solver](../agents/sclo.py), [traffic DSL](../agents/traffic_dsl.py) |
 | Rollout | Review, drive, score and replan from the initial pose on failure | [Simulation](../sim/run.py), [EIS](../latte_eval/eis.py) |
 
-The research tree used `manager_agent.py`, `scene_editor_agent.py` and the layout task runner. The release separates these roles within a shared Responses client. The original traffic DSL and pose kernels were ported from `traffic_dsl.py` and `scripts/test_diff_layout_opt.py`. Network clients, role prompts, rendering adapters and orchestration were rebuilt for this smaller distribution. The examples cover one Waymo scene. The paper's multi-dataset experiments and aggregate tables require additional inputs and evaluation runs.
+The research tree used `manager_agent.py`, `scene_editor_agent.py` and the layout task runner. The release separates these roles within a shared Responses client. The original traffic DSL and pose kernels were ported from `traffic_dsl.py` and `scripts/test_diff_layout_opt.py`. Network clients, role prompts, rendering adapters and orchestration were rebuilt for this smaller distribution. [Choose a Waymo road](RUN.md#choose-a-waymo-road) by ID or pass a scenario YAML. The paper's multi-dataset experiments and aggregate tables require additional inputs and evaluation runs.
 
 ## Optimization and review
 
-Positions are in metres. X points right and Z points forward. Positive yaw rotates local +X toward world +Z. The height comes from ground contact plus the requested lift. Width and length follow local X and Z. The Editor passes calibrated facing hints at zero yaw to the Layout Agent. Unknown directions remain unknown.
+Positions are in metres in the initial ego frame. X points right and Z points forward. Positive yaw rotates local +X toward layout +Z. The height comes from ground contact plus the requested lift. Width and length follow local X and Z. The Editor passes calibrated facing hints at zero yaw to the Layout Agent. Unknown directions remain unknown.
 
 The [BEV projection](../agents/surface.py) bins ground and sidewalk Gaussian centers at 0.2 m resolution. Purple denotes road, pink denotes sidewalk and black denotes unsupported cells. Parking shares the road channel in this Waymo preset. The road-edge hints in `ground.json` are percentile estimates.
 
@@ -68,7 +68,7 @@ The weights are 10, 5, 10 and 5, plus unit weight on the distance term. The plan
 
 ## Directions and motion
 
-The catalog states the facing **after conversion at placement yaw zero**. A positive heading turns from world +Z toward −X. [Heading conversion](../agents/heading.py) adds the signed axis offset to the placement yaw. A van with `front_-X` points forward at yaw −π/2. A bench with `seat_-Z` faces forward at yaw π. The footprint uses the placement yaw alone. SCLO rejects directional relations on objects without a calibrated direction. Inspect `heading_rad` and `shift_m` in `sclo.json`. An optional plan-level `max_shift_m` bounds each center's displacement from its proposal.
+The catalog states the facing **after conversion at placement yaw zero**. A positive heading turns from layout +Z toward −X. [Heading conversion](../agents/heading.py) adds the signed axis offset to the placement yaw. A van with `front_-X` points forward at yaw −π/2. A bench with `seat_-Z` faces forward at yaw π. The footprint uses the placement yaw alone. SCLO rejects directional relations on objects without a calibrated direction. Inspect `heading_rad` and `shift_m` in `sclo.json`. An optional plan-level `max_shift_m` bounds each center's displacement from its proposal.
 
 In a [layout decision](../examples/moving_van_lane_review.json), give `heading_deg` in the initial ego frame. Forward is 0°, left +90°, right −90° and oncoming 180°. The planner subtracts the model's axis offset to get placement yaw. Saved decisions can still provide raw `yaw` in radians. Use one field at a time. SCLO holds explicit headings and constant travel fixed throughout optimization. For static objects with raw yaw, an explicit forward rule sets the heading. Only the source of a relative direction rule may turn. Conflicting directions require a new proposal.
 
@@ -82,7 +82,7 @@ For a moving group, set `motion` to `constant` or `waypoints` in the [Manager pl
 {"type":"waypoints","speed_mps":1.5,"waypoints":[[1,20],[0.6,24],[0,28]]}
 ```
 
-Waypoints are world [X, Z] coordinates in metres. Begin near the starting proposal and omit heading and yaw. The [controller](../sim/motion.py) determines the first pose from its lookahead and the simulator time step. SCLO translates the whole path with its start, preserving the initial tangent. Plans with motion default to a 0.5 m displacement bound. At each step the renderer updates both the splats and collision box. Render previews the initial pose. Drive writes the forecast and measured travel, first stationary sample and maximum heading error to `motion.json`. The checker compares each actor pose with the controller and checks nose direction against observed displacement, including the first step.
+Waypoints use [X, Z] in the same initial ego frame as the placement. Begin near the starting proposal and omit heading and yaw. The [controller](../sim/motion.py) determines the first pose from its lookahead and the simulator time step. SCLO translates the whole path with its start, preserving the initial tangent. Plans with motion default to a 0.5 m displacement bound. At each step the renderer updates both the splats and collision box. Render previews the initial pose. Drive writes the forecast and measured travel, first stationary sample and maximum heading error to `motion.json`. The checker compares each actor pose with the controller and checks nose direction against observed displacement, including the first step.
 
 Live Manager and Editor calls each have up to three validation attempts. Inspect `role_attempts.json` for rejection feedback and usage. The Layout Agent shares the bounded placement and review budget set by `--turns`. An invalid response cannot silently change the scene or select a different asset.
 

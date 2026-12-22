@@ -1,4 +1,4 @@
-"""Heading is measured from world +Z towards -X. Placement yaw rotates the asset."""
+"""Heading is measured from layout +Z towards -X. Placement yaw rotates the asset."""
 import math
 
 OFFSETS = {"+Z": 0., "-Z": math.pi, "+X": -math.pi/2, "-X": math.pi/2}

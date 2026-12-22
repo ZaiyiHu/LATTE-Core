@@ -7,6 +7,7 @@ from pathlib import Path
 
 from agents import astra_api
 from agents import surface, team, visual_review
+from sim import waymo
 from agents.scene_trials import (assess, catalog, critical_frame, draw_map, materialize,
                                  road_hints, road_samples, run_sim, save, toy_drive, validate)
 
@@ -16,7 +17,7 @@ Reply with one JSON object only. Give a brief observable reason, not hidden reas
 {"action":"place","reason":"...","objects":[{"asset_key":"...","x":1,"z":22,"yaw":0,"scale":1,"lift_m":0}]}
 or {"action":"accept","reason":"..."} after checking the rendered proposal,
 or {"action":"stop","reason":"..."} if infeasible. Each place replaces the entire plan.
-World metres, x right [-14,14], z forward [12,65], ego at (0,10), heading +Z,
+Initial ego frame in metres, x right [-14,14], z forward [12,65], ego at (0,10), heading +Z,
 ego width 1.6, length 3. Catalog entries are local X span, Z span, height, not semantic vehicle axes.
 Positive yaw in radians [-pi,pi] rotates local X toward +Z. Compare both ends in the camera.
 For a long-X vehicle try +/-pi/2 plus the road angle. Check realistic size against the ego,
@@ -40,12 +41,12 @@ On the layout map, dark triangles mark calibrated facing. Blue traces show reque
 Facing is at zero placement yaw. Preserve IDs and counts. A first place may include
 "constraints": [{"id":"gap","type":"spacing","group":["o1","o2"],"mode":"min_dist",
 "params":{"min_dist":1.5}}]. Optional relations include align_with (a,b),
-point_towards (src,dst), align_with_lane (target, lane_id forward = world +Z),
+point_towards (src,dst), align_with_lane (target, lane_id forward = initial +Z),
 keep_clear (region_id ego_corridor, targets),
 and in_region (target,region_id). Give each a unique id. Omit constraints on revisions.
 Direction rules use the calibrated facing at yaw zero. Omit them for unknown or unconstrained axes.
 Use heading_deg instead of yaw for calibrated static and constant-speed objects.
-It is a world direction independent of the model. Forward is 0, left +90, right -90,
+It is relative to the starting ego heading. Forward is 0, left +90, right -90,
 toward the ego 180. For unmarked props supply yaw. Omit both for waypoint followers.
 Never add a forward lane rule for crossing or approaching traffic.
 Keep motion absent for static objects. For a moving
@@ -94,6 +95,10 @@ def parse(text):
 
 def run(args):
     toy = args.engine == "toy"
+    selector = getattr(args, "waymo_scene", None)
+    root = getattr(args, "hugsim_root", waymo.ROOT)
+    if toy and (selector is not None or root != waymo.ROOT):
+        raise ValueError("Waymo inputs require --engine render or drive")
     goal = getattr(args, "goal", None) or ("passage" if toy else "scene")
     if args.backend == "astra" and astra_api.get_key() in ("", "EMPTY", "YOUR_API_KEY"):
         raise RuntimeError("Set a private API key before using Astra. No request sent.")
@@ -107,6 +112,8 @@ def run(args):
             raise ValueError("Replay needs --responses FILE")
         actions = json.loads(args.responses.read_text(encoding="utf-8"))
         if isinstance(actions, dict) and isinstance(actions.get("turns"), list):
+            if not toy and selector is None and "waymo" in actions:
+                selector = waymo.validate(actions["waymo"])
             transcript = actions.get("plan")
             accepted = [item for item in actions["turns"] if "decision" in item]
             reviews = {i: t["scene_review"] for i, t in enumerate(accepted, 1) if "scene_review" in t}
@@ -116,6 +123,9 @@ def run(args):
     use_team = bool(getattr(args, "plan", None) or transcript or (not toy and args.backend == "astra"))
     if getattr(args, "igac", None) and (not use_team or toy):
         raise ValueError("--igac needs a plan or the live GPU backend")
+    if not toy:
+        scenario = selector if isinstance(selector, dict) else waymo.resolve(selector, root)
+        waymo.scene_dir(root, scenario)
     if not toy and getattr(args, "igac", None):
         args.asset_root.mkdir(parents=True, exist_ok=True)
     if toy and use_team:
@@ -132,6 +142,10 @@ def run(args):
                policy=getattr(args, "policy", "uniad") if args.engine == "drive" else None,
                model=astra_api.model_id() if args.backend == "astra" else None,
                min_clearance_m=args.min_clearance, max_steps=args.max_steps, turns=[])
+
+    if not toy:
+        log["waymo"] = scenario
+        save(out / "waymo.json", scenario)
 
     def record(status):
         log["status"] = status
@@ -336,6 +350,7 @@ def run(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    waymo.add_arguments(parser)
     parser.add_argument("--backend", choices=["demo", "replay", "astra"], default="demo")
     parser.add_argument("--engine", choices=["toy", "render", "drive"], default="toy")
     parser.add_argument("--goal", choices=["scene", "passage"],

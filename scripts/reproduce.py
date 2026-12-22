@@ -8,6 +8,8 @@ import sys
 
 from PIL import Image
 
+from sim import waymo
+
 
 PROMPTS = {
     "van": "Park a delivery van facing forward on the right.",
@@ -82,6 +84,7 @@ def check_corridor(objects, trace):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    waymo.add_arguments(parser)
     parser.add_argument("--scene", choices=PROMPTS, default="corridor")
     parser.add_argument("--drive", action="store_true", help="Run the selected policy after rendering")
     parser.add_argument("--policy", choices=["uniad", "vad"], default="uniad")
@@ -91,6 +94,10 @@ def main():
     args = parser.parse_args()
     if args.out.exists():
         parser.error("Choose a fresh --out directory to keep earlier results intact.")
+    try:
+        waymo.scene_dir(args.hugsim_root, waymo.resolve(args.waymo_scene, args.hugsim_root))
+    except (ValueError, OSError) as exc:
+        parser.error(str(exc))
     if args.drive:
         subprocess.run(["bash", "sim/policy.sh", args.ad_cuda, "--check", args.policy], check=True)
     bank = args.out / "assets"
@@ -101,6 +108,7 @@ def main():
     goal = args.goal or ("scene" if team else "passage")
     result = subprocess.run([
         *python, "agents.autoplan", "--backend", "replay",
+        "--waymo-scene", args.waymo_scene or waymo.DEFAULT, "--hugsim-root", str(args.hugsim_root),
         "--engine", "drive" if args.drive else "render", "--ad-cuda", args.ad_cuda, "--goal", goal,
         "--prompt", PROMPTS[args.scene], "--asset-root", str(bank), "--policy", args.policy,
         "--responses", str(review_path(args.scene)), "--out", str(run),

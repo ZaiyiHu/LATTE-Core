@@ -1,5 +1,17 @@
 # Closed-loop checks
 
+## v4.3 Waymo scene selection
+
+We compared all 22 [starting poses](../examples/scenarios/waymo/easy-00.json) with the corresponding HUGSIM Waymo easy-00 configurations. We rendered a camera mosaic and a two-channel BEV for each reconstruction. Three [moving van](RUN.md#choose-a-waymo-road) runs also used the complete driving loop with saved agent decisions.
+
+| Road | Selection | Start X, Z, yaw | Policy | Van travel | Terminal event |
+| --- | --- | --- | --- | --- | --- |
+| 113792265837 | Default | 0 m, 10 m, 0° | UniAD | 4 m, then stopped | Foreground collision at step 24 |
+| 881121006469 | ID | 33 m, 20 m, 70° | UniAD | 4 m, then stopped | Foreground collision at step 27 |
+| 398895700423 | YAML and external data root | 0 m, 6 m, 0° | VAD | 4 m, then stopped | Foreground collision at step 22 |
+
+The recorded trajectories passed the per-step motion and clearance consistency checks. All three drives ended in contact with the van. These checks use scene mode, which records the policy outcome separately from the requested motion.
+
 ## v4.2 heading and motion checks
 
 We replayed six short requests on six Waymo reconstructions with HUGSIM, UniAD and iLQR. We inspected four views of each moving model and supplied the resulting panel choices as offline responses. The nine assets came from the full 600-object catalog. The seven vehicles were outside the shortlist. Each run used the real policy and stopped at the simulator's terminal event.

@@ -32,7 +32,8 @@ def transform(fields, pose):
 
 
 class Renderer:
-    def __init__(self, scene, affine, white):
+    def __init__(self, scene, affine, white, layout_to_world):
+        self.layout_to_world = layout_to_world
         # The original HUGSIM scene is a trusted local training checkpoint.
         params, _ = torch.load(scene / "scene.pth", map_location="cuda", weights_only=False)
         self.degree = params[0]
@@ -71,7 +72,9 @@ class Renderer:
             start = sum(len(p[0]) for p in self.parts)
             indices = slice(start, start + len(fields[0]))
             self.moving.append((controller(item), fields, indices, len(self.boxes), spans))
-        self.parts.append(transform(fields, pose))
+        # Keep controllers and boxes in the layout frame. Only splats move into
+        # the reconstruction's coordinate system, including the very first frame.
+        self.parts.append(transform(fields, self.layout_to_world @ pose))
         self.boxes.append(box)
 
     @staticmethod
@@ -88,7 +91,7 @@ class Renderer:
         for planner, original, indices, index, spans in self.moving:
             item = planner.update(dt)
             pose, self.boxes[index] = self.pose_box(item, ground(item["x"], item["z"]), spans)
-            updated = transform(original, pose)
+            updated = transform(original, self.layout_to_world @ pose)
             for field in (0, 3):
                 self.fields[field][indices] = updated[field]
             actors[str(item["id"])] = {k: item[k] for k in ("x", "z", "yaw")}

@@ -107,7 +107,10 @@ def materialize(root, trial, objects, assets=None):
 
 
 def run_sim(trial, args, drive=False):
-    command = ["-m", "sim.run", str(trial)]
+    from sim.waymo import ROOT
+    command = ["-m", "sim.run", str(trial),
+               "--waymo-scene", str(trial.parent / "waymo.json"),
+               "--hugsim-root", str(getattr(args, "hugsim_root", ROOT))]
     if drive:
         command += ["--drive", "--ad-cuda", args.ad_cuda, "--max-steps", str(args.max_steps),
                     "--policy", getattr(args, "policy", "uniad")]

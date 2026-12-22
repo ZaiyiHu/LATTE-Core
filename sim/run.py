@@ -12,12 +12,12 @@ from PIL import Image
 import torch
 
 from sim.renderer import Renderer
+from sim import waymo
 from sim.utils.collision import bg_collision_det, footprint
 from sim.utils.launch_ad import launch, check_alive, stop_policy, policy_io
 from sim.utils.outcome import terminal_event, save_rollout
 from sim.utils.sim_utils import dense_cam_poses, load_camera_cfg, pose2rt, rt2pose, traj2control
 
-SCENARIO = "examples/scenarios/waymo/scene-113792265837-easy-00.yaml"
 FRONT = ["CAM_FRONT_LEFT", "CAM_FRONT", "CAM_FRONT_RIGHT"]
 BACK = ["CAM_BACK_RIGHT", "CAM_BACK", "CAM_BACK_LEFT"]
 
@@ -27,28 +27,34 @@ def mosaic(rgb):
 
 
 class World:
-    def __init__(self, trial):
-        scenario = OmegaConf.load(SCENARIO)
-        scene = Path("resources/HUGSIM_data/scenes") / scenario.scene_name
+    def __init__(self, trial, scenario=None, root=waymo.ROOT):
+        if scenario is None:
+            saved = trial / "waymo.json"
+            scenario = waymo.resolve(saved if saved.exists() else None, root)
+        scene = waymo.scene_dir(root, scenario)
+        self.frame = waymo.LayoutFrame(scenario)
         config = OmegaConf.load(scene / "cfg.yaml")
         self.cameras, _, self.rect = load_camera_cfg(OmegaConf.load("configs/sim/waymo_camera.yaml"))
         kinematics = OmegaConf.load("configs/sim/kinematic.yaml")
         self.dt = kinematics.dt
         self.wheelbase = kinematics.Lr + kinematics.Lf
-        self.x, self.z = map(float, scenario.start_ab)
-        self.rot = np.radians(np.asarray(scenario.start_euler))
-        self.velo, self.steer = scenario.start_velo, scenario.start_steer
+        self.x, self.z = map(float, scenario["start_ab"])
+        self.rot = np.radians(np.asarray(scenario["start_euler"]))
+        self.velo, self.steer = scenario["start_velo"], scenario["start_steer"]
         self.rate = self.time = 0.
         self.acceleration = 0.
         with (scene / "ground_param.pkl").open("rb") as f:
             poses, self.height, commands = pickle.load(f)
         self.poses, self.commands = dense_cam_poses(poses, commands)
-        self.renderer = Renderer(scene, config.affine, config.model.white_background)
+        self.renderer = Renderer(scene, config.affine, config.model.white_background, self.frame.to_world)
         for obj in json.loads((trial / "placements.json").read_text()):
-            floor = self.ground_height(obj["x"], obj["z"]) + self.height
+            floor = self.asset_floor(obj["x"], obj["z"])
             self.renderer.insert(trial / "SAM3D_ASSETS", obj, floor)
         self.renderer.prepare()
         self.obstacles = [footprint(box) for box in self.renderer.boxes]
+
+    def asset_floor(self, x, z):
+        return self.ground_height(*self.frame.world_xz(x, z)) + self.height
 
     def nearest(self, x, z):
         distances = np.hypot(self.poses[:, 0, 3] - x, self.poses[:, 2, 3] - z)
@@ -95,9 +101,12 @@ class World:
         self.z += self.velo * np.cos(self.rot[1]) * self.dt
         self.rot[1] += self.velo * np.tan(self.steer) / self.wheelbase * self.dt
         pose = self.ego
-        box = [self.z, -self.x, -pose[1, 3], 1.6, 3., 1.5, -self.rot[1]]
+        # Policy, route, and background stay in native coordinates. Foreground
+        # geometry and the saved trace use the common frame of the layout.
+        x, z = self.frame.local_xz(self.x, self.z)
+        box = [z, -x, -pose[1, 3], 1.6, 3., 1.5, self.frame.angle - self.rot[1]]
         polygon = footprint(box)
-        actors = self.renderer.advance(self.dt, lambda x, z: self.ground_height(x, z) + self.height)
+        actors = self.renderer.advance(self.dt, self.asset_floor)
         if actors:
             self.obstacles = [footprint(box) for box in self.renderer.boxes]
         fg = any(polygon.intersects(obstacle) for obstacle in self.obstacles)
@@ -158,6 +167,7 @@ def drive(world, out, args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("trial", type=Path)
+    waymo.add_arguments(parser)
     parser.add_argument("--drive", action="store_true")
     parser.add_argument("--ad-cuda", default="1")
     parser.add_argument("--policy", choices=["uniad", "vad"], default="uniad")
@@ -165,9 +175,17 @@ def main():
     args = parser.parse_args()
     if not 1 <= args.max_steps <= 401:
         parser.error("Expected 1 to 401 steps")
+    snapshot = args.trial / "waymo.json"
+    selector = args.waymo_scene or (snapshot if snapshot.exists() else None)
+    scenario = waymo.resolve(selector, args.hugsim_root)
+    if snapshot.exists() and scenario != waymo.resolve(snapshot):
+        parser.error("This trial belongs to another Waymo scene or starting pose")
+    waymo.scene_dir(args.hugsim_root, scenario)
+    if not snapshot.exists():
+        snapshot.write_text(json.dumps(scenario, indent=2) + "\n", encoding="utf8")
     out = args.trial / ("drive" if args.drive else "view")
     out.mkdir(mode=0o700)
-    world = World(args.trial)
+    world = World(args.trial, scenario, args.hugsim_root)
     if args.drive:
         drive(world, out, args)
     else:
@@ -175,9 +193,11 @@ def main():
         Image.fromarray(mosaic(obs["rgb"])).save(out / "sim_first_frame_6cam.png")
         if args.trial.name == "baseline":
             (out / "dt.json").write_text(json.dumps(float(world.dt)))
-            np.save(out / "ground.npy", world.renderer.ground, allow_pickle=False)
+            ground = world.frame.local_points(world.renderer.ground)
+            sidewalk = world.frame.local_points(world.renderer.sidewalk)
+            np.save(out / "ground.npy", ground, allow_pickle=False)
             from agents.surface import project
-            np.save(out / "surface.npy", project(world.renderer.ground, world.renderer.sidewalk),
+            np.save(out / "surface.npy", project(ground, sidewalk),
                     allow_pickle=False)
 
 

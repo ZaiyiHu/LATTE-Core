@@ -16,9 +16,9 @@
 
 LATTE turns a text prompt into a 3D driving scene. It places objects on a reconstructed street, checks the layout and tests it in closed-loop simulation.
 
-**LATTE Core v4.2** · [Three-agent workflow](docs/METHODS.md) · [Build an asset](docs/IGAC.md) · [Optimize a layout](docs/METHODS.md#run-sclo-on-cpu) · [Drive on Linux](docs/RUN.md) · [Validation](docs/VALIDATION.md)
+**LATTE Core v4.3** · [Three-agent workflow](docs/METHODS.md) · [Build an asset](docs/IGAC.md) · [Optimize a layout](docs/METHODS.md#run-sclo-on-cpu) · [Drive on Linux](docs/RUN.md) · [Validation](docs/VALIDATION.md)
 
-The Manager parses the request, the Scene Editor resolves assets and the Layout Agent proposes poses. SCLO refines the layout before simulation. Run the saved decisions locally or connect Astra for new prompts. This release focuses on a Waymo scene and the core methods in Sections 3.1–3.3 of the paper.
+The Manager parses the request, the Scene Editor resolves assets and the Layout Agent proposes poses. SCLO refines the layout before simulation. Run the saved decisions locally or connect Astra for new prompts. [Choose a Waymo road](docs/RUN.md#choose-a-waymo-road) by ID or scenario file.
 
 ## One street, two drives
 
@@ -55,7 +55,7 @@ python -m agents.autoplan --out outputs/demo
 
 **Try the optimizer** · [Run the four-cone example on CPU](docs/METHODS.md#run-sclo-on-cpu). Start with two overlapping cones, inspect the corrected footprints and compare the costs in `sclo.json`.
 
-**Closed-loop drives** · Follow the [Linux GPU setup](docs/RUN.md) for the Waymo scene and your chosen policy. Run the moving van with UniAD or replace `uniad` with `vad`.
+**Closed-loop drives** · Follow the [Linux GPU setup](docs/RUN.md) for the Waymo reconstruction and your chosen policy. Run the moving van with UniAD or replace `uniad` with `vad`. To change roads, add `--waymo-scene 881121006469` after installing that reconstruction. Omit the flag for the original road.
 
 ```bash
 CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m scripts.reproduce --scene moving_van \

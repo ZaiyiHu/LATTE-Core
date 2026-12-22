@@ -26,7 +26,7 @@ def validate_motion(motion, facing):
         if (not isinstance(points, list) or not 2 <= len(points) <= 128
                 or any(not isinstance(p, list) or len(p) != 2 or not bounded(p[0], -16, 16)
                        or not bounded(p[1], 5, 70) for p in points)):
-            raise ValueError("Use 2..128 world [x,z] waypoints in the reference scene")
+            raise ValueError("Use 2..128 [x,z] waypoints in the initial ego frame")
 
 
 class ConstantPlanner:

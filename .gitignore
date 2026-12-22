@@ -49,6 +49,7 @@
 !/examples/cones_recovery.json
 !/examples/scenarios/
 !/examples/scenarios/waymo/
+!/examples/scenarios/waymo/easy-00.json
 !/examples/scenarios/waymo/scene-113792265837-easy-00.yaml
 !/licenses/
 !/licenses/*.txt
