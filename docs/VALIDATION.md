@@ -1,5 +1,11 @@
 # Closed-loop checks
 
+## v4.4 dual-backend checks
+
+We ran `scripts.offline_astra_check --engine drive --motion-review` once per backend with local HTTP mocks. Each run exercised ten SDK requests, including a rejected orientation reading, a first drive covering 2 m, a requested revision and a second drive covering the requested 4 m. HUGSIM, SCLO, UniAD and iLQR ran locally. Scripted responses verified message handling and replanning without loading Qwen weights or calling a live service.
+
+Use the [motion review command](RUN.md#how-the-loop-works) with `--backend qwen` and a fresh output directory to check the Chat Completions path.
+
 ## v4.3.1 synchronized views
 
 We reran the three moving-van drives below and decoded both video streams. UniAD produced 24 frames on the default road and 26 on the rotated road. VAD produced 22 on the shifted road. All 72 camera timestamps matched their BEV counterparts at 4 Hz. The center of the van in each decoded BEV was within 1.2 pixels of its pre-action position projected from the saved poses. On the rotated road, contact occurred one step earlier than in the previous run. All three vans traveled 4 m and stopped.
@@ -33,7 +39,7 @@ We replayed six short requests on six Waymo reconstructions with HUGSIM, UniAD a
 
 With identical proposals, the old solver turned the forklift by 88.38° and the fire engine by 23.13°. The new solver preserved both headings exactly. The angle between the calibrated front and each measured nonzero displacement was below 0.001° across the seven vehicles. This checks the motion given the chosen front. Visual identification still depends on the reviewer.
 
-In a separate [offline SDK test](RUN.md#7-use-astra), the profile validator rejected a conflicting pair of views. A scripted reviewer requested a revision after 2 m of travel. The second drive reached 4 m and stopped. Both runs ended in a foreground collision. With the [bundled moving van](RUN.md#evaluate-a-van-scene), UniAD and VAD both observed 4 m of forward travel and a stop. UniAD reached a foreground collision at step 24 and VAD reported route deviation at step 35. These checks used no live model calls.
+In a separate [offline SDK test](RUN.md#astra), the profile validator rejected a conflicting pair of views. A scripted reviewer requested a revision after 2 m of travel. The second drive reached 4 m and stopped. Both runs ended in a foreground collision. With the [bundled moving van](RUN.md#evaluate-a-van-scene), UniAD and VAD both observed 4 m of forward travel and a stop. UniAD reached a foreground collision at step 24 and VAD reported route deviation at step 35. These checks used no live model calls.
 
 ## v4.1 delivery van
 

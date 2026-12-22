@@ -1,13 +1,14 @@
 """Bounded multimodal SAM 3D scene review and policy-driven replanning."""
 import argparse
 import base64
+from functools import partial
 import json
 import math
 from pathlib import Path
 
 import numpy as np
 
-from agents import astra_api
+from agents import astra_api, qwen_api
 from agents import surface, team, visual_review
 from sim import waymo
 from agents.scene_trials import (assess, catalog, critical_frame, draw_map, materialize,
@@ -71,16 +72,19 @@ def demo():
             dict(action="accept", reason="The revised footprint leaves a gap. Test again.")]
 
 
-def ask(context, images, system=SYSTEM):
+BACKENDS = {"astra": astra_api, "qwen": qwen_api}
+
+
+def ask(context, images, system=SYSTEM, *, backend="astra"):
     parts = [{"type": "text", "text": json.dumps(context, allow_nan=False)}]
     for path in images:
         mime = "jpeg" if path.suffix == ".jpg" else "png"
         data = base64.b64encode(path.read_bytes()).decode("ascii")
         parts.append({"type": "image_url", "image_url": {"url": f"data:image/{mime};base64,{data}"}})
     try:
-        return astra_api.ask([{"role": "system", "content": system}, {"role": "user", "content": parts}])
+        return BACKENDS[backend].ask([{"role": "system", "content": system}, {"role": "user", "content": parts}])
     except Exception as exc:
-        raise RuntimeError(f"Astra request failed ({type(exc).__name__}). Check access and connection.") from None
+        raise RuntimeError(f"{backend.title()} request failed ({type(exc).__name__}). Check model and endpoint.") from None
 
 
 def parse(text):
@@ -103,6 +107,14 @@ def run(args):
     root = getattr(args, "hugsim_root", waymo.ROOT)
     if toy and (selector is not None or root != waymo.ROOT):
         raise ValueError("Waymo inputs require --engine render or drive")
+    live = args.backend in BACKENDS
+    request = partial(ask, backend=args.backend)
+    if args.backend == "qwen":
+        qwen_api.settings()
+    if getattr(args, "astra_crop", False) and args.backend == "qwen":
+        raise ValueError("Choose --qwen-crop for IGAC with the Qwen backend")
+    if getattr(args, "qwen_crop", False) and args.backend == "astra":
+        raise ValueError("Choose --astra-crop for IGAC with the Astra backend")
     goal = getattr(args, "goal", None) or ("passage" if toy else "scene")
     if args.backend == "astra" and astra_api.get_key() in ("", "EMPTY", "YOUR_API_KEY"):
         raise RuntimeError("Set a private API key before using Astra. No request sent.")
@@ -124,7 +136,7 @@ def run(args):
             actions = [item["decision"] for item in accepted]
         if not isinstance(actions, list):
             raise ValueError("Replay file must contain an array of decisions")
-    use_team = bool(getattr(args, "plan", None) or transcript or (not toy and args.backend == "astra"))
+    use_team = bool(getattr(args, "plan", None) or transcript or (not toy and live))
     if getattr(args, "igac", None) and (not use_team or toy):
         raise ValueError("--igac needs a plan or the live GPU backend")
     if not toy:
@@ -144,7 +156,7 @@ def run(args):
     out.mkdir(mode=0o700, parents=True, exist_ok=False)
     log = dict(backend=args.backend, engine=args.engine, prompt=args.prompt, goal=goal,
                policy=getattr(args, "policy", "uniad") if args.engine == "drive" else None,
-               model=astra_api.model_id() if args.backend == "astra" else None,
+               model=BACKENDS[args.backend].model_id() if live else None,
                min_clearance_m=args.min_clearance, max_steps=args.max_steps, turns=[])
 
     if not toy:
@@ -185,7 +197,7 @@ def run(args):
     if use_team:
         images.append(base / "semantic.png")
         try:
-            plan, assets = team.prepare(args, out, bank, road, images, ask, transcript,
+            plan, assets = team.prepare(args, out, bank, road, images, request, transcript,
                                         toy_assets if toy else None)
         except (ValueError, RuntimeError) as exc:
             log["error"] = str(exc)
@@ -203,12 +215,12 @@ def run(args):
                        last_drive=summary, min_clearance_m=args.min_clearance,
                        images=[p.relative_to(out).as_posix() for p in images],
                        decisions_left=args.turns-turn+1)
-        if args.backend == "astra":
+        if live:
             if plan:
                 context.update(bindings=plan["bindings"], assets=assets, constraints=rules)
-                text, usage = ask(context, images, system=SYSTEM + LAYOUT)
+                text, usage = request(context, images, system=SYSTEM + LAYOUT)
             else:
-                text, usage = ask(context, images)
+                text, usage = request(context, images)
         elif turn <= len(actions):
             text, usage = json.dumps(actions[turn-1]), {}
         else:
@@ -225,7 +237,7 @@ def run(args):
                     if rules is not None and requested != rules:
                         raise ValueError("Keep the original layout constraints")
                     proposed, refinement = team.layout(proposed, bank, field, plan, requested, assets,
-                                                       dt=dt, require_heading=args.backend == "astra")
+                                                       dt=dt, require_heading=live)
                 elif "constraints" in action:
                     raise ValueError("Traffic constraints require a plan")
                 shapes, sizes = validate(proposed, bank)
@@ -312,16 +324,16 @@ def run(args):
         if goal == "scene":
             print("Policy event", summary["event"], flush=True)
             log["policy_event"] = summary["event"]
-            if not toy and (args.backend == "astra" or turn in reviews):
+            if not toy and (live or turn in reviews):
                 try:
                     evidence = [trial / "map.png", *visual_review.frames(trial, report)]
                     audit = dict(prompt=args.prompt, objects=current, assets=assets,
                                  expected=forecast, observed=observed, policy_event=summary["event"],
                                  dt=dt, images=[p.name for p in evidence])
                     save(trial / "review_input.json", audit)
-                    if args.backend == "astra":
+                    if live:
                         attempts = entry["review_attempts"] = []
-                        result = team.role(ask, visual_review.REVIEW, audit, evidence,
+                        result = team.role(request, visual_review.REVIEW, audit, evidence,
                                            visual_review.verdict, attempts)
                     else:
                         result = reviews[turn]
@@ -356,7 +368,7 @@ def run(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     waymo.add_arguments(parser)
-    parser.add_argument("--backend", choices=["demo", "replay", "astra"], default="demo")
+    parser.add_argument("--backend", choices=["demo", "replay", *BACKENDS], default="demo")
     parser.add_argument("--engine", choices=["toy", "render", "drive"], default="toy")
     parser.add_argument("--goal", choices=["scene", "passage"],
                         help="Check prompt fidelity (GPU default) or replan for passage (toy default)")
@@ -364,7 +376,9 @@ def main():
     parser.add_argument("--responses", type=Path)
     parser.add_argument("--plan", type=Path, help="Replay Manager and Editor decisions with SCLO")
     parser.add_argument("--igac", action="append", type=Path, default=[], help="Approved missing-asset spec")
-    parser.add_argument("--astra-crop", action="store_true", help="Send IGAC reference to Astra for localization")
+    crop = parser.add_mutually_exclusive_group()
+    crop.add_argument("--astra-crop", action="store_true", help="Send IGAC reference to Astra for localization")
+    crop.add_argument("--qwen-crop", action="store_true", help="Send IGAC reference to Qwen for localization")
     parser.add_argument("--min-eis", type=float, default=0., help="Minimum pre-drive impact score")
     parser.add_argument("--asset-root", type=Path, default=Path("resources/SAM3D_ASSETS"))
     parser.add_argument("--out", type=Path, required=True)

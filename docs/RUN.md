@@ -131,7 +131,7 @@ CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m scripts.reproduce --scene moving_van \
 For a parked vehicle on the right, change `moving_van` to `van` and choose a new `--out`. Omit `--drive` to preview on one GPU. The [parked plan](../examples/van_plan.json) limits the center adjustment to 0.35 m. The [moving proposal](../examples/moving_van_lane_review.json) requests 1 m/s for four seconds, then a stop. In the front view, the rear doors should face the camera.
 
 * Open `after.png` and `run/turn-01/drive/video.mp4`. Inspect `run/turn-01/scene_check.json` for heading, start position and observed travel. The check compares every available actor pose with the requested motion. If the policy terminates early, `stop_observed` may be false.
-* The van examples and GPU AutoPlan default to `--goal scene`. The bundled van replay runs once. `scene_evaluated` records a terminal event, including collision or route deviation. A step limit is incomplete. [Live review](#7-use-astra) can request another placement if the scene misses the prompt.
+* The van examples and GPU AutoPlan default to `--goal scene`. The bundled van replay runs once. `scene_evaluated` records a terminal event, including collision or route deviation. A step limit is incomplete. [Live review](#how-the-loop-works) can request another placement if the scene misses the prompt.
 * `drive/rollout.json` stores the policy trajectory and per-step actors. `recheck.json` reports a separate passage test. Its `passed` field can be false for a correctly constructed hazard. To require a clear route, choose `--goal passage`. The CPU demo, recovery test and original corridor and roadside presets use passage mode. A replay can only replan when another decision is supplied.
 
 ### Read the synchronized views
@@ -167,7 +167,7 @@ Expect a deliberate first collision, `replan_required` and finally `drive_pass` 
 * Open `outputs/recovery/history.json` and `sdk-mock-trace.json` for decisions and feedback. Check `turn-01/drive/rollout.json` for the failure and `turn-03/drive/rollout.json` for the revised trajectory. The MP4 shows pre-action frames. The trace records post-action poses.
 * Passage mode requires the final reference index, zero sampled collisions and a minimum foreground clearance of 0.5 m across the logged poses and ten substeps per interval. Foreground checks use oriented rectangles and background checks use scene points. These simulation checks do not establish real-world safety.
 * A short `--max-steps` test is incomplete. A stopped or exhausted AutoPlan run exits with code 2. If the policy exits, read `turn-*/drive/output.txt` and `turn-*/policy.log` locally. Check GPU availability and the policy interpreter. The guide allows 600 seconds per FIFO exchange for cold starts. The code defaults to 180 seconds when `LATTE_POLICY_TIMEOUT` is unset.
-* Keep logs, camera images and trajectories private. For online inference, read the [Astra instructions](#7-use-astra) before sending any images.
+* Keep logs, camera images and trajectories private. For online inference, read the [model instructions](#7-choose-a-vision-language-model) before sending any images.
 
 
 ## 6. Optional full bank
@@ -229,9 +229,34 @@ python -m scripts.install_sam3d_bank --bank "$bank" --target resources/SAM3D_WOR
 
 In the replay command, change the asset root to `resources/SAM3D_WORKZONE`. Look for `drive_pass`, then inspect `outputs/workzone/turn-01/drive/rollout.json`.
 
-## 7. Use Astra
+## 7. Choose a vision-language model
 
-For live GPU runs, the Manager and Scene Editor run before the Layout Agent. See [role contracts and replay](METHODS.md) and [building missing objects](IGAC.md). First install the three examples into the shared runtime directory with `python -m scripts.install_sam3d_bank` if you have not already done so. The reproduction commands above keep their converted copies private to each run. Only enable this after checking the local examples and permissions for the scene images. In Bash, enter the key privately. No key is included. The adapter reads `ASTRA_API_KEY` first and can also use `OPENAI_API_KEY`. Model access is required.
+Both live backends run the Manager, Scene Editor, pose calibration, Layout Agent and post-drive review. They send the request and visual evidence to the selected endpoint. Choose a server you trust with scene images. To prepare the shared asset bank for either command below, run `python -m scripts.install_sam3d_bank` once in the simulator environment. The replay examples use their own copies. To test the adapters without a server, see [CPU checks](#8-cpu-environment-and-tests).
+
+### Qwen3-VL-32B
+
+The paper used Qwen3-VL-32B. The [Qwen adapter](../agents/qwen_api.py) calls an OpenAI-compatible Chat Completions service. LATTE does not load the model into the simulator. If you already run a server, skip the launch command. Otherwise, use a separate model environment with [vLLM and Qwen3-VL-32B-Instruct](https://huggingface.co/Qwen/Qwen3-VL-32B-Instruct) and enough GPU memory. Allow at least five images per request for the final review.
+
+```bash
+vllm serve Qwen/Qwen3-VL-32B-Instruct --host 127.0.0.1 --port 8000 \
+  --limit-mm-per-prompt '{"image":5}'
+```
+
+From the simulator shell, set the API root and the exact model name served by the endpoint. Keep `QWEN_VL_API_KEY` empty for a local server without authentication. For a protected server, set its key privately in that variable. The Qwen client never uses the Astra key.
+
+```bash
+export QWEN_VL_BASE_URL=http://127.0.0.1:8000/v1
+export QWEN_VL_MODEL=Qwen/Qwen3-VL-32B-Instruct
+CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m agents.autoplan --backend qwen --engine drive \
+  --ad-cuda "$POLICY_GPU" --turns 8 --out outputs/qwen-van \
+  --prompt "A delivery van ahead drives forward four metres, then stops in the lane."
+```
+
+Set `VLM_TIMEOUT_SEC` and `VLM_MAX_TOKENS` to override the defaults of 3600 seconds and 4096 output tokens. The adapter uses temperature 0.2. Check `history.json` for the chosen backend, model and decisions. An incomplete response stops the request. Neither adapter switches providers automatically.
+
+### Astra
+
+In Bash, enter the key privately. The adapter reads `ASTRA_API_KEY` first and can also use `OPENAI_API_KEY`. Model access is required.
 
 ```bash
 read -rsp "Astra API key " ASTRA_API_KEY
@@ -248,7 +273,7 @@ A live run can send the prompt, asset IDs and dimensions, road estimates, camera
 
 ### How the loop works
 
-1. [AutoPlan](../agents/autoplan.py) observes an empty scene and asks for a complete placement. The [Astra adapter](../agents/astra_api.py) handles image and text requests.
+1. [AutoPlan](../agents/autoplan.py) observes an empty scene and asks for a complete placement. The [Qwen adapter](../agents/qwen_api.py) or [Astra adapter](../agents/astra_api.py) handles image and text requests.
 2. [Scene trials](../agents/scene_trials.py) check catalog keys, finite parameters, footprint overlap and the initial ego position. They create scaled variants in each trial directory, preserving the source bank.
 3. [The renderer](../sim/renderer.py) produces a preview. The Layout Agent checks the arrows, motion forecast, dimensions and street views. It can replace the layout, adjust scale or height, accept, or stop.
 4. [The simulator](../sim/run.py) starts the selected policy at the initial pose. UniAD or VAD supplies the trajectory to iLQR. In `--goal passage` mode, a collision, route deviation, low clearance or step limit prompts another layout when the decision budget allows.
@@ -282,12 +307,13 @@ python -m pytest -q tests
 
 On Windows, use `python -m venv .venv` and activate with `.\.venv\Scripts\Activate.ps1` in PowerShell. The scripted demo needs no API key, GPU or dataset. A synthetic van blocks a straight path. The second proposal changes its rotation, size and location. Expect `replan_required` followed by `toy_pass`. Open `outputs/demo/history.json` and the two `turn-*/map.png` files. Additional tests use PyTorch and plyfile. See [SCLO on CPU](METHODS.md#run-sclo-on-cpu).
 
-Two optional offline checks exercise the EIS metric and the Responses SDK. The SDK check uses a local HTTP mock that verifies image inputs and feedback after the first collision.
+The optional checks below exercise EIS and both SDK request formats. Local HTTP mocks verify image inputs and feedback after the first collision. Neither test needs model weights or a key.
 
 ```bash
 python -m scripts.debug_eis_demo
 python -m pip install openai==2.7.1
 python -m scripts.offline_astra_check --out outputs/cpu-sdk
+python -m scripts.offline_astra_check --backend qwen --out outputs/cpu-sdk-qwen
 ```
 
 ## 9. Sources

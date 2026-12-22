@@ -27,6 +27,7 @@ jobs:
       - run: python -m scripts.install_sam3d_bank --verify-only
       - run: python -m agents.autoplan --out outputs/demo
       - run: python -m scripts.offline_astra_check --out outputs/sdk
+      - run: python -m scripts.offline_astra_check --backend qwen --out outputs/sdk-qwen
       - run: python -m pytest -q tests
         env:
           OMP_NUM_THREADS: "1"

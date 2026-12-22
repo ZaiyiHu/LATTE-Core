@@ -63,7 +63,7 @@ Place a photo at `resources/references/cone.jpg` and save this JSON as `resource
 }
 ```
 
-For several photos, add entries or copy the reviewed `references` array from `candidates.json`. MiniLM ranks captions against the query by normalized embedding similarity. It does not inspect image pixels. To have Astra localize the object and refine the mask prompt, configure [the API](RUN.md#7-use-astra) and add `--astra-crop`. This sends the chosen image and query to the model. The default uses the supplied box and prompt locally.
+For several photos, add entries or copy the reviewed `references` array from `candidates.json`. MiniLM ranks captions against the query by normalized embedding similarity. It does not inspect image pixels. To have a model localize the object and refine the mask prompt, configure [Qwen](RUN.md#qwen3-vl-32b) and add `--qwen-crop`, or configure [Astra](RUN.md#astra) and add `--astra-crop`. This sends the chosen image and query to that model. The default uses the supplied box and prompt locally.
 
 ## 3. Reconstruct and register
 
@@ -100,4 +100,4 @@ CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m agents.autoplan --backend replay --eng
   --prompt "Place four spaced cones on the right side of the road." --out outputs/editor-build
 ```
 
-Repeat `--igac` for additional missing categories. Only explicitly supplied specs can trigger a build. With `--backend astra`, omit the transcript files to let the three agents make the decisions. A change in shape or heading may require a revised proposal.
+Repeat `--igac` for additional missing categories. Only explicitly supplied specs can trigger a build. With `--backend qwen` or `--backend astra`, omit the transcript files to let the three agents make the decisions. A change in shape or heading may require a revised proposal.

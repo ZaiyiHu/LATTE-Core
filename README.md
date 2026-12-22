@@ -16,9 +16,9 @@
 
 LATTE turns a text prompt into a 3D driving scene. It places objects on a reconstructed street, checks the layout and tests it in closed-loop simulation.
 
-**LATTE Core v4.3** · [Three-agent workflow](docs/METHODS.md) · [Build an asset](docs/IGAC.md) · [Optimize a layout](docs/METHODS.md#run-sclo-on-cpu) · [Drive on Linux](docs/RUN.md) · [Validation](docs/VALIDATION.md)
+**LATTE Core v4.4** · [Three-agent workflow](docs/METHODS.md) · [Build an asset](docs/IGAC.md) · [Optimize a layout](docs/METHODS.md#run-sclo-on-cpu) · [Drive on Linux](docs/RUN.md) · [Validation](docs/VALIDATION.md)
 
-The Manager parses the request, the Scene Editor resolves assets and the Layout Agent proposes poses. SCLO refines the layout before simulation. Run the saved decisions locally or connect Astra for new prompts. [Choose a Waymo road](docs/RUN.md#choose-a-waymo-road) by ID or scenario file.
+The Manager parses the request, the Scene Editor resolves assets and the Layout Agent proposes poses. SCLO refines the layout before simulation. Replay saved decisions locally or use [Qwen3-VL-32B](docs/RUN.md#qwen3-vl-32b) or [Astra](docs/RUN.md#astra) for new prompts. [Choose a Waymo road](docs/RUN.md#choose-a-waymo-road) by ID or scenario file.
 
 ## One street, two drives
 
@@ -29,7 +29,7 @@ The Manager parses the request, the Scene Editor resolves assets and the Layout 
 
 Both examples use fixed object poses. UniAD and iLQR compute the trajectory as the car moves.
 
-**[Try a moving van](docs/RUN.md#evaluate-a-van-scene)** · A delivery van drives four metres ahead and stops in the lane. Replay it with UniAD or VAD. [Visual review](docs/RUN.md#7-use-astra) checks the front of the model, previews the motion and compares the drive with the prompt. SCLO preserves the requested travel direction.
+**[Try a moving van](docs/RUN.md#evaluate-a-van-scene)** · A delivery van drives four metres ahead and stops in the lane. Replay it with UniAD or VAD. [Visual review](docs/RUN.md#how-the-loop-works) checks the front of the model, previews the motion and compares the drive with the prompt. SCLO preserves the requested travel direction.
 
 ## Asset collection
 
@@ -75,7 +75,7 @@ CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m scripts.reproduce \
 
 Look for `drive_pass` and open `run/turn-01/drive/video.mp4` inside each output folder.
 
-[Preview on one GPU](docs/RUN.md#3-replay-the-bundled-examples) · [Test collision recovery](docs/RUN.md#4-test-collision-recovery) · [Try your own prompt with Astra](docs/RUN.md#7-use-astra)
+[Preview on one GPU](docs/RUN.md#3-replay-the-bundled-examples) · [Test collision recovery](docs/RUN.md#4-test-collision-recovery) · [Use Qwen3-VL-32B](docs/RUN.md#qwen3-vl-32b) · [Use Astra](docs/RUN.md#astra)
 
 ## Citation
 

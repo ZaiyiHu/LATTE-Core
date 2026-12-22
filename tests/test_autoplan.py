@@ -90,8 +90,9 @@ def test_demo(tmp_path):
         ap.run(args)
 
 
-def test_offline_astra_recovery(tmp_path, monkeypatch):
-    args = cfg(tmp_path / "test", backend="astra")
+@pytest.mark.parametrize("backend", ["astra", "qwen"])
+def test_offline_live_recovery(tmp_path, monkeypatch, backend):
+    args = cfg(tmp_path / "test", backend=backend)
     monkeypatch.setattr(ap.astra_api, "get_key", lambda: "mock")
     calls = []
     decisions = iter(["bad json", json.dumps(ap.demo()[1])] + [json.dumps(d) for d in ap.demo()])
@@ -102,8 +103,10 @@ def test_offline_astra_recovery(tmp_path, monkeypatch):
         assert parts[1]["image_url"].startswith("data:image/png;base64,")
         return next(decisions), {"total_tokens": 7}
 
-    monkeypatch.setattr(ap.astra_api, "ask", local)
+    monkeypatch.setattr(ap.BACKENDS[backend], "ask", local)
     assert ap.run(args) == "toy_pass"
+    history = json.loads((args.out / "history.json").read_text())
+    assert history["backend"] == backend and history["model"] == ap.BACKENDS[backend].model_id()
     assert len(calls) == 6 and "error" in calls[2]["feedback"]
     assert calls[4]["last_drive"]["collision_steps"] and not calls[4]["review_allowed"]
     assert "mock" not in (args.out / "history.json").read_text()

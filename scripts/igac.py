@@ -27,8 +27,9 @@ def retrieve(query, candidates):
     return candidates[int(np.argmax(emb[1:] @ emb[0]))]
 
 
-def localize(query, image):
-    from agents.astra_api import ask
+def localize(query, image, backend="astra"):
+    from agents import astra_api, qwen_api
+    ask = {"astra": astra_api.ask, "qwen": qwen_api.ask}[backend]
     preview = image.copy()
     preview.thumbnail((1280, 1280))
     buffer = io.BytesIO()
@@ -39,7 +40,7 @@ def localize(query, image):
                     'Return JSON {"box":[left,top,right,bottom],"prompt":"short SAM 3 noun phrase"} '
                     'in normalized 0..1 coordinates, or {} if absent.'},
                    {"role": "user", "content": [{"type": "text", "text": query},
-                                                {"type": "input_image", "image_url": uri}]}])
+                                                {"type": "image_url", "image_url": {"url": uri}}]}])
     return json.loads(text)
 
 
@@ -80,7 +81,7 @@ def calibrate(ply, height, yaw):
     return float(height/np.ptp(xyz[:, 2])), yaw
 
 
-def build(spec, root, folder, *, live=False):
+def build(spec, root, folder, *, live=False, backend="astra"):
     from scripts.convert_asset import convert_ply_to_gs_pth
     key = spec["asset_key"]
     if not re.fullmatch(r"[a-z][a-z0-9_]*_\d{4}", key):
@@ -92,7 +93,7 @@ def build(spec, root, folder, *, live=False):
     row = retrieve(spec["query"], spec["references"])
     with Image.open(row["image"]) as im:
         image = ImageOps.exif_transpose(im).convert("RGB")
-    selection = localize(spec["query"], image) if live else row
+    selection = localize(spec["query"], image, backend) if live else row
     if not selection.get("prompt"):
         raise ValueError("No target. Supply the mask prompt or refine the image.")
     crop(image, selection["box"]).save(folder / "crop.png")
@@ -132,6 +133,9 @@ if __name__ == "__main__":
     parser.add_argument("spec", type=Path)
     parser.add_argument("--asset-root", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--astra-crop", action="store_true")
+    crop_group = parser.add_mutually_exclusive_group()
+    crop_group.add_argument("--astra-crop", action="store_true")
+    crop_group.add_argument("--qwen-crop", action="store_true")
     args = parser.parse_args()
-    build(read_spec(args.spec), args.asset_root, args.out, live=args.astra_crop)
+    build(read_spec(args.spec), args.asset_root, args.out, live=args.astra_crop or args.qwen_crop,
+          backend="qwen" if args.qwen_crop else "astra")

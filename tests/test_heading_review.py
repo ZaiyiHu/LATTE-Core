@@ -110,14 +110,15 @@ def test_ambiguous_moving_asset_is_rejected(bad):
         review.direction(reading(), "front_-X", True)
 
 
-def test_visual_overlay_and_replay(tmp_path, monkeypatch):
+@pytest.mark.parametrize("backend", ["astra", "qwen"])
+def test_visual_overlay_and_replay(tmp_path, monkeypatch, backend):
     path = tmp_path / "vehicle"
     path.mkdir()
     (path / "gs.pth").write_bytes(b"fixture")
     (path / "wlh.json").write_text("[3,1,1]")
     images = []
     monkeypatch.setattr(review.subprocess, "run", lambda *a, **kw: images.append(a[0]))
-    args = SimpleNamespace(asset_root=tmp_path, backend="astra", prompt="Drive left")
+    args = SimpleNamespace(asset_root=tmp_path, backend=backend, prompt="Drive left")
     choices = iter([[dict(category="vehicle", motion="constant", count=1, region="road")],
                     ["vehicle"], reading(head_on=2), reading()])
     calls = []

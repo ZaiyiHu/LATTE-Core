@@ -28,7 +28,7 @@ CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m agents.autoplan --backend replay \
   --prompt "Place four spaced cones on the right side of the road."
 ```
 
-The Manager and Scene Editor decisions come from [the plan](../examples/sclo_plan.json). The [layout transcript](../examples/sclo_review.json) supplies the initial poses and review decision. SCLO, splat rendering, UniAD inference and iLQR control run during execution. Check `history.json` for `drive_pass` and inspect `turn-01/drive/video.mp4`. Use `--engine render` instead of `--engine drive` for a preview. For a new request, follow [Use Astra](RUN.md#7-use-astra).
+The Manager and Scene Editor decisions come from [the plan](../examples/sclo_plan.json). The [layout transcript](../examples/sclo_review.json) supplies the initial poses and review decision. SCLO, splat rendering, UniAD inference and iLQR control run during execution. Check `history.json` for `drive_pass` and inspect `turn-01/drive/video.mp4`. Use `--engine render` instead of `--engine drive` for a preview. For a new request, choose [Qwen3-VL-32B](RUN.md#qwen3-vl-32b) or [Astra](RUN.md#astra).
 
 For an independent check of the recorded foreground clearance, run the following from the repository root. The checker uses the actual converted dimensions. It compares every logged clearance and samples ten substeps between successive poses, including the start. Background collisions remain simulator-step checks.
 

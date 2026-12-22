@@ -118,13 +118,16 @@ def prepare(args, out, bank, road, images, ask, replay=None, metadata=None):
         from scripts.igac import build
         category = spec["asset_key"].rsplit("_", 1)[0]
         if category in missing:
-            build(spec, args.asset_root, out / f"build-{category}", live=getattr(args, "astra_crop", False))
+            qwen_crop = getattr(args, "qwen_crop", False)
+            build(spec, args.asset_root, out / f"build-{category}",
+                  live=qwen_crop or getattr(args, "astra_crop", False),
+                  backend="qwen" if qwen_crop else "astra")
             bank.update(catalog(args.asset_root))
             assets = describe(args.asset_root, bank)
             missing.remove(category)
     if missing:
         raise ValueError(f"Missing categories {sorted(missing)}. Supply a local --igac specification.")
-    visual = getattr(args, "backend", None) == "astra" and metadata is None
+    visual = getattr(args, "backend", None) in ("astra", "qwen") and metadata is None
     pending = visual or "profiles" in plan
     if live:
         plan["editor"] = decide("editor",
