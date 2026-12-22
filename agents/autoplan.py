@@ -5,6 +5,8 @@ import json
 import math
 from pathlib import Path
 
+import numpy as np
+
 from agents import astra_api
 from agents import surface, team, visual_review
 from sim import waymo
@@ -25,6 +27,8 @@ wheels/feet, shadows, clipping, nearby traffic, and the requested road occupatio
 [0.4,2.5] relative to the catalog, lift_m [-0.15,0.25] positive upward from estimated contact.
 Use 1 to 16 objects. Ground rows [z,x_low,x_high] are percentiles, not lane or curb labels.
 Inspect the front view and top-down outlines together. Estimate local road heading from nearby rows.
+Red points on top-down maps are existing vehicle-class splats. They can be sparse or noisy.
+Do not count them as inserted objects or assume that they move.
 Each road_hints entry follows object order. Negative margins indicate corners outside estimated ground.
 This may be appropriate for a sidewalk object. Long-axis error ignores front vs back. Use the camera
 to disambiguate direction. Black tiles mean missing views. The top middle tile looks forward.
@@ -164,7 +168,8 @@ def run(args):
         road = road_samples(base / "view")
     save(out / "ground.json", road)
     dt = .25 if toy else json.loads((base / "view/dt.json").read_text())
-    draw_map(base / "map.png", road, [])
+    vehicles = None if toy else np.load(base / "view/native_vehicles.npy", allow_pickle=False)
+    draw_map(base / "map.png", road, [], vehicles=vehicles)
 
     def views(folder):
         result = [folder / "map.png"]
@@ -174,10 +179,10 @@ def run(args):
 
     images = views(base)
     plan, assets = None, {}
-    if use_team:
-        import numpy as np
+    if use_team or not toy:
         field = surface.synthetic(road) if toy else np.load(base / "view/surface.npy", allow_pickle=False)
-        surface.preview(field, base / "semantic.png")
+        surface.preview(field, base / "semantic.png", vehicles)
+    if use_team:
         images.append(base / "semantic.png")
         try:
             plan, assets = team.prepare(args, out, bank, road, images, ask, transcript,
@@ -269,7 +274,7 @@ def run(args):
                 feedback["placements"] = placements
                 run_sim(trial, args)
             draw_map(trial / "map.png", road, shapes, current,
-                     refinement["heading_rad"] if refinement else None)
+                     refinement["heading_rad"] if refinement else None, vehicles)
             images = views(trial)
             if plan:
                 images.append(base / "semantic.png")

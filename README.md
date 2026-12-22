@@ -62,7 +62,7 @@ CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m scripts.reproduce --scene moving_van \
   --drive --policy uniad --ad-cuda "$POLICY_GPU" --out outputs/moving-uniad
 ```
 
-Open `outputs/moving-uniad/run/turn-01/scene_check.json` and `drive/video.mp4` in the same turn folder. `scene_evaluated` means the policy reached a terminal event. A collision is a recorded outcome and leaves the requested scene intact.
+Open `outputs/moving-uniad/run/turn-01/scene_check.json`. In the same turn folder, play `drive/video.mp4` and [`drive/bev2d_simulation.mp4`](docs/RUN.md#read-the-synchronized-views) side by side. Red points mark vehicles in the reconstruction. `scene_evaluated` means the policy reached a terminal event. A collision is a recorded outcome and leaves the requested scene intact.
 
 For the two passage tests shown above, use UniAD.
 

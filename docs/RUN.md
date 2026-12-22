@@ -134,6 +134,19 @@ For a parked vehicle on the right, change `moving_van` to `van` and choose a new
 * The van examples and GPU AutoPlan default to `--goal scene`. The bundled van replay runs once. `scene_evaluated` records a terminal event, including collision or route deviation. A step limit is incomplete. [Live review](#7-use-astra) can request another placement if the scene misses the prompt.
 * `drive/rollout.json` stores the policy trajectory and per-step actors. `recheck.json` reports a separate passage test. Its `passed` field can be false for a correctly constructed hazard. To require a clear route, choose `--goal passage`. The CPU demo, recovery test and original corridor and roadside presets use passage mode. A replay can only replan when another decision is supplied.
 
+### Read the synchronized views
+
+Open `run/baseline/semantic.png` for the initial map. Purple is road, pink is sidewalk and black is unknown. Red points mark vehicle-class Gaussians already present in the reconstruction. They can be sparse or absent in the current view. The separate `run/baseline/view/native_vehicles.npy` contains their XYZ centers in the layout frame.
+
+Each driven turn writes two videos. Play them from the start at the same speed.
+
+| File in the turn folder | Contents |
+| --- | --- |
+| `drive/video.mp4` | Camera mosaic sent to the driving policy, with the front view at top center |
+| `drive/bev2d_simulation.mp4` | A 40 m square following the ego with the initial +Z direction up. Blue marks the ego, orange marks motion-controlled objects and green marks static insertions. Red points stay fixed in the scene. |
+
+Both videos use the pre-action state at 4 Hz. Frame zero shows the starting pose and `placements.json`. Frame `i` for `i > 0` uses `drive/rollout.json` entry `trajectory[i-1]`. The last recorded action has no subsequent camera frame.
+
 ### Run the three-agent SCLO example
 
 Follow [the four-cone walkthrough](METHODS.md#run-sclo-in-hugsim) to execute the Manager and Editor transcript, optimize the initial poses and drive the refined layout. Use the same shell and GPU settings. The two fixed presets above preserve their original poses.

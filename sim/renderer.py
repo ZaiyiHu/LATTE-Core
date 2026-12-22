@@ -8,6 +8,7 @@ import torch
 from gsplat.rendering import rasterization
 from scipy.spatial.transform import Rotation
 
+from agents.surface import native_mask
 from sim.utils.sim_utils import fov2focal
 from sim.utils.outcome import static_yaw
 from sim.motion import controller
@@ -51,12 +52,19 @@ class Renderer:
         scene_fields = decode(params)
         ground = decode(params[10], ground=True)
         self.parts = [scene_fields, ground]
-        labels = scene_fields[-1].argmax(dim=-1)
-        mask = (labels > 1) & (labels != 10) & (scene_fields[1][:, 0] > .8)
+        labels = [p[-1].argmax(dim=-1) for p in self.parts]
+        mask = (labels[0] > 1) & (labels[0] != 10) & (scene_fields[1][:, 0] > .8)
         self.background = scene_fields[0][mask]
-        self.ground = torch.cat([p[0][p[-1].argmax(dim=-1) == 0] for p in self.parts]).cpu().numpy()
-        # Retain the two labeled ground surfaces in this Waymo preset.
-        self.sidewalk = torch.cat([p[0][p[-1].argmax(dim=-1) == 1] for p in self.parts]).cpu().numpy()
+
+        # Collect the reconstruction before any SAM 3D assets are inserted.
+        def centers(select):
+            return torch.cat([p[0][select(ids, p[1][:, 0])]
+                              for p, ids in zip(self.parts, labels)]).cpu().numpy()
+
+        self.ground = centers(lambda ids, _: ids == 0)
+        self.sidewalk = centers(lambda ids, _: ids == 1)
+        vehicles = centers(native_mask)
+        self.native_vehicles = vehicles[np.isfinite(vehicles).all(axis=1)]
         self.boxes = []
         self.moving = []
 

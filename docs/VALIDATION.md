@@ -1,5 +1,11 @@
 # Closed-loop checks
 
+## v4.3.1 synchronized views
+
+We reran the three moving-van drives below and decoded both video streams. UniAD produced 24 frames on the default road and 26 on the rotated road. VAD produced 22 on the shifted road. All 72 camera timestamps matched their BEV counterparts at 4 Hz. The center of the van in each decoded BEV was within 1.2 pixels of its pre-action position projected from the saved poses. On the rotated road, contact occurred one step earlier than in the previous run. All three vans traveled 4 m and stopped.
+
+The rotated and shifted drives showed red vehicle points beside the road. The default drive had none in its moving window. We compared the road and sidewalk tensors for all 22 starts with the previous version and found them byte-identical.
+
 ## v4.3 Waymo scene selection
 
 We compared all 22 [starting poses](../examples/scenarios/waymo/easy-00.json) with the corresponding HUGSIM Waymo easy-00 configurations. We rendered a camera mosaic and a two-channel BEV for each reconstruction. Three [moving van](RUN.md#choose-a-waymo-road) runs also used the complete driving loop with saved agent decisions.

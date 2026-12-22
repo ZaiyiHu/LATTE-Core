@@ -11,6 +11,7 @@ from omegaconf import OmegaConf
 from PIL import Image
 import torch
 
+from sim.bev import MovingBEV, SIZE
 from sim.renderer import Renderer
 from sim import waymo
 from sim.utils.collision import bg_collision_det, footprint
@@ -72,6 +73,14 @@ class World:
     def ego(self):
         return rt2pose(self.rot, [self.x, self.ground_height(self.x, self.z), self.z])
 
+    def ego_box(self, pose):
+        x, z = self.frame.local_xz(self.x, self.z)
+        return [z, -x, -pose[1, 3], 1.6, 3., 1.5, self.frame.angle - self.rot[1]]
+
+    def map_layers(self):
+        return tuple(self.frame.local_points(points) for points in
+                     (self.renderer.ground, self.renderer.sidewalk, self.renderer.native_vehicles))
+
     def observation(self):
         rgb = {}
         front = self.cameras["CAM_FRONT"]["v2c"]
@@ -103,8 +112,7 @@ class World:
         pose = self.ego
         # Policy, route, and background stay in native coordinates. Foreground
         # geometry and the saved trace use the common frame of the layout.
-        x, z = self.frame.local_xz(self.x, self.z)
-        box = [z, -x, -pose[1, 3], 1.6, 3., 1.5, self.frame.angle - self.rot[1]]
+        box = self.ego_box(pose)
         polygon = footprint(box)
         actors = self.renderer.advance(self.dt, self.asset_floor)
         if actors:
@@ -123,11 +131,13 @@ class World:
 
 
 def drive(world, out, args):
+    bev = MovingBEV(*world.map_layers())
+    moving = {index: planner.item for planner, _, _, index, _ in world.renderer.moving}
     obs_path, plan_path = out / "obs_pipe", out / "plan_pipe"
     os.mkfifo(obs_path, 0o600)
     os.mkfifo(plan_path, 0o600)
     process = launch("sim/policy.sh", args.ad_cuda, str(out.resolve()), args.policy)
-    frames, video = [], None
+    frames, video, overhead = [], None, None
     try:
         for step in range(1, args.max_steps+1):
             obs, info = world.observation()
@@ -135,9 +145,14 @@ def drive(world, out, args):
             if video is None:
                 video = cv2.VideoWriter(str(out / "video.mp4"), cv2.VideoWriter_fourcc(*"mp4v"),
                                         1/world.dt, image.shape[1::-1])
-                if not video.isOpened():
+                overhead = cv2.VideoWriter(str(out / "bev2d_simulation.mp4"), cv2.VideoWriter_fourcc(*"mp4v"),
+                                           1/world.dt, (SIZE, SIZE))
+                if not video.isOpened() or not overhead.isOpened():
                     raise RuntimeError("OpenCV could not open the video writer")
+            # Both streams observe time step n before the policy advances to n+1.
+            top = bev.render(world.ego_box(world.ego), world.renderer.boxes, moving)
             video.write(cv2.cvtColor(image, cv2.COLOR_RGB2BGR))
+            overhead.write(cv2.cvtColor(np.asarray(top), cv2.COLOR_RGB2BGR))
             with policy_io(process):
                 with obs_path.open("wb") as pipe:
                     pipe.write(pickle.dumps((obs, info)))
@@ -159,6 +174,8 @@ def drive(world, out, args):
     finally:
         if video is not None:
             video.release()
+        if overhead is not None:
+            overhead.release()
         obs_path.unlink(missing_ok=True)
         plan_path.unlink(missing_ok=True)
 
@@ -193,8 +210,8 @@ def main():
         Image.fromarray(mosaic(obs["rgb"])).save(out / "sim_first_frame_6cam.png")
         if args.trial.name == "baseline":
             (out / "dt.json").write_text(json.dumps(float(world.dt)))
-            ground = world.frame.local_points(world.renderer.ground)
-            sidewalk = world.frame.local_points(world.renderer.sidewalk)
+            ground, sidewalk, vehicles = world.map_layers()
+            np.save(out / "native_vehicles.npy", vehicles, allow_pickle=False)
             np.save(out / "ground.npy", ground, allow_pickle=False)
             from agents.surface import project
             np.save(out / "surface.npy", project(ground, sidewalk),

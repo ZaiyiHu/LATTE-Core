@@ -55,6 +55,8 @@ Positions are in metres in the initial ego frame. X points right and Z points fo
 
 The [BEV projection](../agents/surface.py) bins ground and sidewalk Gaussian centers at 0.2 m resolution. Purple denotes road, pink denotes sidewalk and black denotes unsupported cells. Parking shares the road channel in this Waymo preset. The road-edge hints in `ground.json` are percentile estimates.
 
+The [renderer](../sim/renderer.py) reads the reconstruction and ground layers before inserting any assets. It keeps finite centers whose most likely semantic ID is 13 through 19 and whose sigmoid opacity exceeds 0.2. These red points appear in both agent maps and the [moving BEV](../sim/bev.py). The layout frame starts with the ego at (0, 10) facing +Z. The SCLO tensor retains its two original channels. Native points provide visual context and have no independent controller or instance track.
+
 The optimizer updates X, Z and normalized sine/cosine pairs with Adam for up to 200 steps at a learning rate of 0.05. It minimizes four terms from equations 8–15.
 
 - **Boundary** sums squared distances of all four corners outside the scene rectangle.

@@ -137,7 +137,8 @@ def road_samples(view):
     return rows
 
 
-def draw_map(path, road, shapes, objects=(), headings=None):
+def draw_map(path, road, shapes, objects=(), headings=None, vehicles=None):
+    from agents.surface import paint_vehicles
     im = Image.new("RGB", (450, 800), "#182033")
     draw = ImageDraw.Draw(im)
 
@@ -152,6 +153,11 @@ def draw_map(path, road, shapes, objects=(), headings=None):
     for z in range(10, 71, 5):
         draw.line([point(-16, z), point(16, z)], fill="#65768a")
         draw.text(point(-19, z), str(z), anchor="lm")
+    if vehicles is not None:
+        # Keep the tick labels and legend outside the displayed scene.
+        inside = (abs(vehicles[:, 0]) <= 16) & (vehicles[:, 2] >= 5) & (vehicles[:, 2] <= 70)
+        im = paint_vehicles(im, vehicles[inside], (225, 820), 11)
+    draw = ImageDraw.Draw(im)
     for i, box in enumerate([ego()] + shapes):
         draw.polygon([point(x, z) for x, z in box.exterior.coords],
                      fill="#28d7b3" if not i else "#ffae47")
