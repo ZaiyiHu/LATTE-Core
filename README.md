@@ -16,7 +16,7 @@
 
 LATTE turns a text prompt into a 3D driving scene. It places objects on a reconstructed street, checks the layout and tests it in closed-loop simulation.
 
-**LATTE Core v4** · [Three-agent workflow](docs/METHODS.md) · [Build an asset](docs/IGAC.md) · [Optimize a layout](docs/METHODS.md#run-sclo-on-cpu) · [Drive on Linux](docs/RUN.md) · [Validation](docs/VALIDATION.md)
+**LATTE Core v4.1** · [Three-agent workflow](docs/METHODS.md) · [Build an asset](docs/IGAC.md) · [Optimize a layout](docs/METHODS.md#run-sclo-on-cpu) · [Drive on Linux](docs/RUN.md) · [Validation](docs/VALIDATION.md)
 
 The Manager parses the request, the Scene Editor resolves assets and the Layout Agent proposes poses. SCLO refines the layout before simulation. Run the saved decisions locally or connect Astra for new prompts. This release focuses on a Waymo scene and the core methods in Sections 3.1–3.3 of the paper.
 
@@ -28,6 +28,8 @@ The Manager parses the request, the Scene Editor resolves assets and the Layout 
 | Create a winding lane with eight pairs of cones. | Park a van by the curb and leave room to pass. |
 
 Both examples use fixed object poses. UniAD and iLQR compute the trajectory as the car moves.
+
+**[Try a moving van](docs/RUN.md#evaluate-a-van-scene)** · A delivery van drives four metres ahead and stops in the lane. Replay the same scene with UniAD or VAD. LATTE checks the van's heading and motion separately from the driving outcome.
 
 ## Asset collection
 
@@ -53,7 +55,16 @@ python -m agents.autoplan --out outputs/demo
 
 **Try the optimizer** · [Run the four-cone example on CPU](docs/METHODS.md#run-sclo-on-cpu). Start with two overlapping cones, inspect the corrected footprints and compare the costs in `sclo.json`.
 
-**Closed-loop drives** · Follow the [Linux GPU setup](docs/RUN.md) for the Waymo scene and UniAD weights. Run both presets from the simulator environment with the GPU IDs set in the guide.
+**Closed-loop drives** · Follow the [Linux GPU setup](docs/RUN.md) for the Waymo scene and your chosen policy. Run the moving van with UniAD or replace `uniad` with `vad`.
+
+```bash
+CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m scripts.reproduce --scene moving_van \
+  --drive --policy uniad --ad-cuda "$POLICY_GPU" --out outputs/moving-uniad
+```
+
+Open `outputs/moving-uniad/run/turn-01/scene_check.json` and `drive/video.mp4` in the same turn folder. `scene_evaluated` means the policy reached a terminal event. A collision is a recorded outcome and leaves the requested scene intact.
+
+For the two passage tests shown above, use UniAD.
 
 ```bash
 CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m scripts.reproduce \
@@ -84,12 +95,14 @@ If you use LATTE in your research, please cite our [ACM Multimedia paper](https:
 
 ## License
 
-The [MIT license](LICENSE) covers original LATTE code. [Third-party notices and asset terms](docs/METHODS.md#scope-and-licenses) apply separately.
+The [MIT license](LICENSE) covers original LATTE code. [Third-party notices and asset terms](docs/THIRD_PARTY.md) apply separately.
 
 ## Acknowledgments
 
 We thank the [SAM 3](https://github.com/facebookresearch/sam3) and [SAM 3D Objects](https://github.com/facebookresearch/sam-3d-objects) teams for the asset tools, the [HUGSIM](https://github.com/hyzhou404/HUGSIM) team for open-sourcing the simulator and scene reconstructions that power LATTE’s closed-loop drives. We also thank the [UniAD](https://github.com/OpenDriveLab/UniAD) team for the driving policy.
 
-[HUGSIM license](licenses/HUGSIM.txt) · [UniAD license](licenses/UniAD.txt)
+Thanks also to the [VAD authors](https://github.com/hustvl/VAD) and the [VAD_SIM maintainers](https://github.com/hyzhou404/VAD_SIM) for the second driving policy.
+
+[HUGSIM license](licenses/HUGSIM.txt) · [Apache 2.0](licenses/UniAD.txt) · [Data and software credits](docs/THIRD_PARTY.md)
 
 > <sub>We used GPT Astra to extract this code from the original LATTE source, so some implementation details may differ.</sub>

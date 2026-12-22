@@ -1,3 +1,5 @@
+# Copyright 2021 Motional. Apache-2.0. See docs/THIRD_PARTY.md.
+# Modified for LATTE/HUGSIM to use standalone NumPy tracking and angle helpers.
 from typing import Tuple
 import numpy as np
 import numpy.typing as npt

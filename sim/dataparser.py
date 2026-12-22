@@ -1,3 +1,4 @@
+# Adapted from UniAD_SIM for LATTE's HUGSIM camera and pose inputs. See docs/THIRD_PARTY.md.
 import cv2
 import mmcv
 import torch

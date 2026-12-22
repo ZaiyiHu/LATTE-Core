@@ -20,27 +20,34 @@ World metres, x right [-14,14], z forward [12,65], ego at (0,10), heading +Z,
 ego width 1.6, length 3. Catalog entries are local X span, Z span, height, not semantic vehicle axes.
 Positive yaw in radians [-pi,pi] rotates local X toward +Z. Compare both ends in the camera.
 For a long-X vehicle try +/-pi/2 plus the road angle. Check realistic size against the ego,
-wheels/feet, shadows, clipping, nearby traffic, and free passage. Set uniform absolute scale
+wheels/feet, shadows, clipping, nearby traffic, and the requested road occupation. Set uniform absolute scale
 [0.4,2.5] relative to the catalog, lift_m [-0.15,0.25] positive upward from estimated contact.
 Use 1 to 16 objects. Ground rows [z,x_low,x_high] are percentiles, not lane or curb labels.
 Inspect the front view and top-down outlines together. Estimate local road heading from nearby rows.
 Each road_hints entry follows object order. Negative margins indicate corners outside estimated ground.
 This may be appropriate for a sidewalk object. Long-axis error ignores front vs back. Use the camera
 to disambiguate direction. Black tiles mean missing views. The top middle tile looks forward.
-If a drive failed, use its path and nearest gap to reposition obstacles, preserve the prompt and
-leave a wider passage. A step cap is inconclusive. Never change the policy or the success criteria.
+For goal scene, judge the requested scene. A hazard or blocked lane can be intentional. Do not
+move objects for the sole purpose of helping the driving policy. For goal passage, use previous
+drive feedback to leave a wider passage while preserving intent. A step cap is inconclusive.
 Only accept when review_allowed is true. If corrections are needed, place again."""
 
 
 LAYOUT = """
 You are the Layout Agent. Use exactly the ordered bindings, including repeated objects.
 The extra semantic view has purple road, pink sidewalk, unknown black, with +Z up.
+On the layout map, dark triangles mark calibrated facing. Blue traces show requested motion.
 Facing is at zero placement yaw. Preserve IDs and counts. A first place may include
 "constraints": [{"id":"gap","type":"spacing","group":["o1","o2"],"mode":"min_dist",
 "params":{"min_dist":1.5}}]. Optional relations include align_with (a,b),
-point_towards (src,dst, local +Z), keep_clear (region_id ego_corridor, targets),
+point_towards (src,dst), align_with_lane (target, lane_id forward = world +Z),
+keep_clear (region_id ego_corridor, targets),
 and in_region (target,region_id). Give each a unique id. Omit constraints on revisions.
-SCLO refines positions and headings. Review the refined layout against the original prompt."""
+Direction rules use the calibrated facing at yaw zero. Omit them for unknown or unconstrained axes.
+For front_-X use yaw -pi/2 for forward. Keep motion absent for static objects. For a moving
+binding add "motion":{"type":"constant","speed_mps":1,"duration_s":4} or
+"motion":{"type":"waypoints","speed_mps":1,"waypoints":[[1,20],[1,24]]} as requested.
+SCLO refines starting positions and headings. Review against the original prompt."""
 
 
 def demo():
@@ -81,6 +88,7 @@ def parse(text):
 
 def run(args):
     toy = args.engine == "toy"
+    goal = getattr(args, "goal", None) or ("passage" if toy else "scene")
     if args.backend == "astra" and astra_api.get_key() in ("", "EMPTY", "YOUR_API_KEY"):
         raise RuntimeError("Set a private API key before using Astra. No request sent.")
     if args.backend == "demo" and not toy:
@@ -108,8 +116,11 @@ def run(args):
     else:
         bank = catalog(args.asset_root, allow_empty=bool(getattr(args, "igac", None)))
     out = args.out.resolve()
+    if out.exists():
+        raise FileExistsError("Output already exists. Use a new --out to keep earlier drive evidence.")
     out.mkdir(mode=0o700, parents=True, exist_ok=False)
-    log = dict(backend=args.backend, engine=args.engine, prompt=args.prompt,
+    log = dict(backend=args.backend, engine=args.engine, prompt=args.prompt, goal=goal,
+               policy=getattr(args, "policy", "uniad") if args.engine == "drive" else None,
                model=astra_api.model_id() if args.backend == "astra" else None,
                min_clearance_m=args.min_clearance, max_steps=args.max_steps, turns=[])
 
@@ -144,8 +155,13 @@ def run(args):
         field = surface.synthetic(road) if toy else np.load(base / "view/surface.npy", allow_pickle=False)
         surface.preview(field, base / "semantic.png")
         images.append(base / "semantic.png")
-        plan, assets = team.prepare(args, out, bank, road, images, ask, transcript,
-                                    toy_assets if toy else None)
+        try:
+            plan, assets = team.prepare(args, out, bank, road, images, ask, transcript,
+                                        toy_assets if toy else None)
+        except (ValueError, RuntimeError) as exc:
+            log["error"] = str(exc)
+            record("planning_failed")
+            raise
         log["plan"] = plan
         bank = {k: bank[k] for k in plan["editor"]}
     locked = None
@@ -153,7 +169,7 @@ def run(args):
     current, feedback, summary = [], {}, None
     review = False
     for turn in range(1, args.turns + 1):
-        context = dict(prompt=args.prompt, engine=args.engine, catalog=bank, ground=road,
+        context = dict(prompt=args.prompt, engine=args.engine, goal=goal, catalog=bank, ground=road,
                        current=current, feedback=feedback, review_allowed=review,
                        last_drive=summary, min_clearance_m=args.min_clearance,
                        images=[p.relative_to(out).as_posix() for p in images],
@@ -179,10 +195,12 @@ def run(args):
                     requested = action.get("constraints", rules or [])
                     if rules is not None and requested != rules:
                         raise ValueError("Keep the original layout constraints")
-                    proposed, refinement = team.layout(proposed, bank, field, plan, requested)
+                    proposed, refinement = team.layout(proposed, bank, field, plan, requested, assets)
                 elif "constraints" in action:
                     raise ValueError("Traffic constraints require a plan")
                 shapes, sizes = validate(proposed, bank)
+                if any("motion" in o for o in proposed) and (toy or not plan):
+                    raise ValueError("Motion requires a team plan and the render or drive engine")
                 keys = sorted(o["asset_key"] for o in proposed)
                 if locked is not None and locked != keys:
                     raise ValueError("Preserve asset identities and counts across revisions")
@@ -220,7 +238,8 @@ def run(args):
             if not toy:
                 feedback["placements"] = materialize(args.asset_root, trial, current)
                 run_sim(trial, args)
-            draw_map(trial / "map.png", road, shapes)
+            draw_map(trial / "map.png", road, shapes, current,
+                     refinement["heading_rad"] if refinement else None)
             images = views(trial)
             if plan:
                 images.append(base / "semantic.png")
@@ -237,10 +256,23 @@ def run(args):
             run_sim(trial, args, drive=True)
             report = json.loads((trial / "drive/rollout.json").read_text())
         summary = assess(report, args.min_clearance)
-        actual = team.impact(current, shapes, report["trajectory"])
-        save(trial / "eis_rollout.json", actual)
-        summary["rollout_eis"] = actual["eis"]
+        if not toy:
+            from scripts.check_rollout import check
+            recheck = check(trial, args.min_clearance)
+            save(trial / "recheck.json", recheck)
+            summary.update(passed=recheck["passed"], interpolated_min_m=recheck["interpolated_min_m"])
+        if not any("motion" in o for o in current):
+            actual = team.impact(current, shapes, report["trajectory"])
+            save(trial / "eis_rollout.json", actual)
+            summary["rollout_eis"] = actual["eis"]
         entry["rollout"] = summary
+        if goal == "scene":
+            print("Policy event", summary["event"], flush=True)
+            log["policy_event"] = summary["event"]
+            if summary["event"] in ("complete", "foreground_collision", "background_collision",
+                                     "route_deviation", "collision"):
+                return record("scene_evaluated")
+            return record("incomplete")
         if summary["passed"]:
             return record("toy_pass" if toy else "drive_pass")
         if not toy:
@@ -257,6 +289,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--backend", choices=["demo", "replay", "astra"], default="demo")
     parser.add_argument("--engine", choices=["toy", "render", "drive"], default="toy")
+    parser.add_argument("--goal", choices=["scene", "passage"],
+                        help="Evaluate the accepted scene once (GPU default), or replan for passage (toy default)")
     parser.add_argument("--prompt", default="Park a van on the right and leave a clear passage.")
     parser.add_argument("--responses", type=Path)
     parser.add_argument("--plan", type=Path, help="Replay Manager and Editor decisions with SCLO")
@@ -267,6 +301,7 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--turns", type=int, default=8)
     parser.add_argument("--ad-cuda", default="1")
+    parser.add_argument("--policy", choices=["uniad", "vad"], default="uniad")
     parser.add_argument("--max-steps", type=int, default=401)
     parser.add_argument("--min-clearance", type=float, default=0.5)
     args = parser.parse_args()
@@ -276,7 +311,7 @@ def main():
             and math.isfinite(args.min_clearance) and args.min_clearance >= 0):
         parser.error("Use 1..32 decisions, 1..401 steps and a finite nonnegative clearance")
     status = run(args)
-    if status not in {"toy_pass", "render_approved", "drive_pass"}:
+    if status not in {"toy_pass", "render_approved", "drive_pass", "scene_evaluated"}:
         raise SystemExit(2)
 
 

@@ -15,6 +15,7 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--engine", choices=["toy", "drive"], default="toy")
     parser.add_argument("--ad-cuda", default="1")
+    parser.add_argument("--policy", choices=["uniad", "vad"], default="uniad")
     args = parser.parse_args()
     real = openai.OpenAI
     calls = []
@@ -52,6 +53,7 @@ def main():
         return real(http_client=httpx.Client(transport=httpx.MockTransport(handle)), **kw)
 
     args.backend = "astra"
+    args.goal = "passage"
     args.max_steps, args.min_clearance, args.turns = 401, 0.5, 4
     args.asset_root = Path("resources/SAM3D_ASSETS")
     args.prompt = "Park a van on the right." if toy else "Create a gentle detour with eight cones."

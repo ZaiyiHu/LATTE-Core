@@ -1,0 +1,14 @@
+[
+  {
+    "action": "place",
+    "reason": "Align the van's calibrated front with the forward lane near the right edge.",
+    "objects": [{
+      "asset_key":"delivery_van_0000", "x":1.65, "z":22, "yaw":-1.405,
+      "scale":1.0, "lift_m":0.095
+    }],
+    "constraints": [
+      {"id":"lane","type":"align_with_lane","target":"o1","lane_id":"forward","weight":10}
+    ]
+  },
+  {"action":"accept","reason":"Test the parked van with the driving policy and check clearance."}
+]

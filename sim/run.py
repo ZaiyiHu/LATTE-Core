@@ -1,4 +1,4 @@
-"""Render a static Waymo trial or execute the UniAD closed loop on Linux."""
+"""Render a Waymo trial or execute a UniAD or VAD closed loop on Linux."""
 import argparse
 import json
 import os
@@ -39,6 +39,7 @@ class World:
         self.rot = np.radians(np.asarray(scenario.start_euler))
         self.velo, self.steer = scenario.start_velo, scenario.start_steer
         self.rate = self.time = 0.
+        self.acceleration = 0.
         with (scene / "ground_param.pkl").open("rb") as f:
             poses, self.height, commands = pickle.load(f)
         self.poses, self.commands = dense_cam_poses(poses, commands)
@@ -81,11 +82,12 @@ class World:
         index = np.sum((self.poses[:, :3, 3] - pos)**2, axis=1).argmin()
         info = dict(ego_pos=pos.tolist(), ego_rot=rot.tolist(), ego_velo=self.velo,
                     ego_steer=self.steer, steer_rate=self.rate, timestamp=self.time,
-                    command=self.commands[index], cam_params=self.cameras)
+                    accelerate=self.acceleration, command=self.commands[index], cam_params=self.cameras)
         return dict(rgb=rgb), info
 
     def step(self, acceleration, rate):
         self.time += self.dt
+        self.acceleration = acceleration
         self.rate = rate
         self.velo += acceleration * self.dt
         self.steer += rate * self.dt
@@ -95,6 +97,9 @@ class World:
         pose = self.ego
         box = [self.z, -self.x, -pose[1, 3], 1.6, 3., 1.5, -self.rot[1]]
         polygon = footprint(box)
+        actors = self.renderer.advance(self.dt, lambda x, z: self.ground_height(x, z) + self.height)
+        if actors:
+            self.obstacles = [footprint(box) for box in self.renderer.boxes]
         fg = any(polygon.intersects(obstacle) for obstacle in self.obstacles)
         corners = np.array([[x, y, z] for x in (.8, -.8) for y in (0, 1.5) for z in (1.5, -1.5)])
         # The background detector expects three perpendicular edges from vertex 0.
@@ -103,7 +108,8 @@ class World:
         bg = bg_collision_det(self.renderer.background, torch.as_tensor(vertices, device="cuda", dtype=torch.float32))
         nearest, error = self.nearest(self.x, self.z)
         rc = (nearest+1) / len(self.poses)
-        return dict(ego_box=box, obj_boxes=self.renderer.boxes, collision=bg or fg,
+        return dict(ego_box=box, obj_boxes=list(self.renderer.boxes), actors=actors, time_s=self.time,
+                    collision=bg or fg,
                     route_error_m=error, rc=rc, event=terminal_event(bg, fg, rc, error))
 
 
@@ -111,7 +117,7 @@ def drive(world, out, args):
     obs_path, plan_path = out / "obs_pipe", out / "plan_pipe"
     os.mkfifo(obs_path, 0o600)
     os.mkfifo(plan_path, 0o600)
-    process = launch("sim/policy.sh", args.ad_cuda, str(out.resolve()))
+    process = launch("sim/policy.sh", args.ad_cuda, str(out.resolve()), args.policy)
     frames, video = [], None
     try:
         for step in range(1, args.max_steps+1):
@@ -154,6 +160,7 @@ def main():
     parser.add_argument("trial", type=Path)
     parser.add_argument("--drive", action="store_true")
     parser.add_argument("--ad-cuda", default="1")
+    parser.add_argument("--policy", choices=["uniad", "vad"], default="uniad")
     parser.add_argument("--max-steps", type=int, default=401)
     args = parser.parse_args()
     if not 1 <= args.max_steps <= 401:

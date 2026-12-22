@@ -49,8 +49,8 @@ def validate(objects, bank, *, initial=False):
     ranges = dict(x=(-14, 14), z=(12, 65), yaw=(-math.pi, math.pi),
                   scale=(0.4, 2.5), lift_m=(-0.15, 0.25))
     for i, obj in enumerate(objects, 1):
-        if not isinstance(obj, dict) or set(obj) != set(ranges) | {"asset_key"}:
-            raise ValueError(f"Object {i} must specify exactly asset_key, x, z, yaw, scale, lift_m")
+        if not isinstance(obj, dict) or set(obj) - {"motion"} != set(ranges) | {"asset_key"}:
+            raise ValueError(f"Object {i} needs asset_key, x, z, yaw, scale, lift_m and optional motion")
         key = obj["asset_key"]
         if not isinstance(key, str) or key not in bank:
             raise ValueError(f"Unknown asset at object {i}. Use a catalog key")
@@ -96,6 +96,11 @@ def materialize(root, trial, objects):
         name, bottom = variants[key, scale]
         placements.append(dict(id=i, asset_key=name, x=obj["x"], z=obj["z"],
                                yaw=obj["yaw"], y=bottom - 0.025 - obj["lift_m"]))
+        if "motion" in obj:
+            from sim.motion import validate_motion
+            facing = json.loads((root / key / "asset.json").read_text()).get("facing_at_yaw_zero")
+            validate_motion(obj["motion"], facing)
+            placements[-1].update(facing=facing, motion=obj["motion"])
     save(trial / "placements.json", placements)
     return placements
 
@@ -103,7 +108,8 @@ def materialize(root, trial, objects):
 def run_sim(trial, args, drive=False):
     command = ["-m", "sim.run", str(trial)]
     if drive:
-        command += ["--drive", "--ad-cuda", args.ad_cuda, "--max-steps", str(args.max_steps)]
+        command += ["--drive", "--ad-cuda", args.ad_cuda, "--max-steps", str(args.max_steps),
+                    "--policy", getattr(args, "policy", "uniad")]
     env = {k: v for k, v in os.environ.items() if not k.endswith("_API_KEY")}
     log = trial / ("policy.log" if drive else "render.log")
     with log.open("w") as f:
@@ -127,7 +133,7 @@ def road_samples(view):
     return rows
 
 
-def draw_map(path, road, shapes):
+def draw_map(path, road, shapes, objects=(), headings=None):
     im = Image.new("RGB", (450, 800), "#182033")
     draw = ImageDraw.Draw(im)
 
@@ -146,6 +152,27 @@ def draw_map(path, road, shapes):
         draw.polygon([point(x, z) for x, z in box.exterior.coords],
                      fill="#28d7b3" if not i else "#ffae47")
         draw.text(point(box.bounds[2]+0.4, box.centroid.y), str(i) if i else "ego", anchor="lm")
+    for i, obj in enumerate(objects, 1):
+        angle = (headings or {}).get(f"o{i}")
+        if angle is None:
+            continue
+        x, z = obj["x"], obj["z"]
+        dx, dz = -math.sin(angle), math.cos(angle)
+        motion = obj.get("motion", {})
+        if motion:
+            if motion["type"] == "constant":
+                length = motion["speed_mps"] * motion["duration_s"]
+                waypoints = [(x+length*dx, z+length*dz)]
+            else:
+                waypoints = motion["waypoints"]
+            track = [point(x, z)] + [point(*p) for p in waypoints]
+            draw.line(track, fill="#6fddff", width=3)
+            a, b = track[-1]
+            draw.ellipse((a-4, b-4, a+4, b+4), fill="#6fddff")
+        draw.polygon([point(x+dx, z+dz), point(x-.4*dz, z+.4*dx),
+                      point(x+.4*dz, z-.4*dx)], fill="#0c1c33")
+    if headings:
+        draw.text((225, 18), "Triangle = facing    Blue = requested motion", anchor="mm")
     draw.text((225, 783), "X right / Z forward (m)   |   estimated ground", anchor="mm")
     im.save(path)
 

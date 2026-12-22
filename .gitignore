@@ -18,6 +18,7 @@
 !/sim/utils/*.py
 !/scripts/
 !/scripts/*.py
+!/scripts/setup_linux.sh
 !/latte_eval/
 !/latte_eval/*.py
 !/tests/

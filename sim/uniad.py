@@ -1,4 +1,9 @@
-"""Run in the separate UniAD environment, with the policy checkout as cwd."""
+"""Modified UniAD_SIM / VAD_SIM inference entry point. See docs/THIRD_PARTY.md.
+
+LATTE adds policy selection, plugin compatibility, checkpoint resolution and FIFO I/O.
+Run with the selected checkout as cwd.
+"""
+from queue import Queue
 from pathlib import Path
 import importlib
 import pickle
@@ -24,7 +29,29 @@ def reserve_plugin_name(registry, name):
         del registry.module_dict[name]
 
 
-def main(output):
+def vad_plan(prediction):
+    """VAD predicts conditional displacement sequences in lidar coordinates."""
+    import numpy as np
+    modes = np.asarray(prediction["ego_fut_preds"])
+    command = np.asarray(prediction["ego_fut_cmd"]).reshape(-1)
+    if (modes.ndim != 3 or modes.shape[0] != len(command) or modes.shape[-1] != 2
+            or not modes.shape[1] or not np.isfinite(modes).all()
+            or not np.isin(command, [0, 1]).all() or np.count_nonzero(command) != 1):
+        raise ValueError("Invalid VAD modes or command")
+    return np.cumsum(modes[command.argmax()], axis=0)
+
+
+def main(output, policy):
+    # MMDet3D rc6 requires NetworkX 2.2, which imports the pre-3.9 name.
+    # Resolve it only while loading NetworkX in this dedicated process.
+    import fractions
+    import math
+    if not hasattr(fractions, "gcd"):
+        fractions.gcd = math.gcd
+        try:
+            import networkx  # noqa: F401
+        finally:
+            del fractions.gcd
     from mmcv import Config
     from mmcv.parallel import MMDataParallel
     from mmcv.runner import load_checkpoint, wrap_fp16_model
@@ -34,12 +61,27 @@ def main(output):
     from mmdet3d.models import build_model
     import numpy as np
     import torch
+    vad = policy == "vad"
+    if vad:
+        # VAD_SIM imports the pre-1.0 MMDet3D name. The point-to-box
+        # operator now lives in MMCV. Scope the alias to this policy process.
+        from types import ModuleType
+        from mmcv.ops import points_in_boxes_part
+        name = "mmdet3d.ops.roiaware_pool3d"
+        legacy = ModuleType(name)
+        legacy.points_in_boxes_gpu = points_in_boxes_part
+        sys.modules.setdefault(name, legacy)
+        sys.path.insert(0, str(Path("tools/closeloop").resolve()))
     from dataparser import parse_raw
+    weights = Path("ckpts/VAD_base.pth") if vad else WEIGHTS
+    history = Queue()
 
-    if not WEIGHTS.is_file():
-        raise FileNotFoundError(f"Missing policy checkpoint {WEIGHTS}")
-    cfg = Config.fromfile("projects/configs/stage2_e2e/base_e2e.py")
-    cfg.model.motion_head.anchor_info_path = str(motion_anchor())
+    if not weights.is_file():
+        raise FileNotFoundError(f"Missing policy checkpoint {weights}")
+    config = "VAD/VAD_base_e2e.py" if vad else "stage2_e2e/base_e2e.py"
+    cfg = Config.fromfile("projects/configs/" + config)
+    if not vad:
+        cfg.model.motion_head.anchor_info_path = str(motion_anchor())
     reserve_plugin_name(MATCH_COST, "DiceCost")
     reserve_plugin_name(LOSSES, "DiceLoss")
     if cfg.get("custom_imports"):
@@ -50,7 +92,7 @@ def main(output):
     if output == Path("--check"):
         if not torch.cuda.is_available():
             raise RuntimeError("Policy GPU unavailable. Check the physical GPU ID.")
-        print("UniAD imports, plugin, config, anchor, checkpoint path and GPU ready.")
+        print(policy, "imports, plugin, config, checkpoint path and GPU ready.")
         return
     torch.backends.cudnn.benchmark = cfg.get("cudnn_benchmark", False)
     set_random_seed(0, deterministic=False)
@@ -59,7 +101,7 @@ def main(output):
     model = build_model(cfg.model, test_cfg=cfg.get("test_cfg"))
     if cfg.get("fp16") is not None:
         wrap_fp16_model(model)
-    checkpoint = load_checkpoint(model, str(WEIGHTS), map_location="cpu")
+    checkpoint = load_checkpoint(model, str(weights), map_location="cpu")
     for key in ("CLASSES", "PALETTE"):
         if key in checkpoint.get("meta", {}):
             setattr(model, key, checkpoint["meta"][key])
@@ -72,14 +114,21 @@ def main(output):
             raw = pickle.loads(pipe.read())
         if raw == "Done":
             return
-        data = parse_raw(raw, cameras, norm)
+        if vad:
+            data = parse_raw(raw, cameras, norm, history)
+            data.pop("raw_imgs", None)
+        else:
+            data = parse_raw(raw, cameras, norm)
         with torch.no_grad():
             results = model(return_loss=False, rescale=True, **data)
-        plan = results[0]["planning"]["result_planning"]["sdc_traj"][0].detach().cpu().numpy()
+        if vad:
+            plan = vad_plan(results[0]["pts_bbox"])
+        else:
+            plan = results[0]["planning"]["result_planning"]["sdc_traj"][0].detach().cpu().numpy()
         with (output / "plan_pipe").open("wb") as pipe:
             pipe.write(pickle.dumps(plan))
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    main(Path(sys.argv[1]), sys.argv[2])
 

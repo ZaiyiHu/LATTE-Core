@@ -130,7 +130,8 @@ def test_all_relations_and_tied_centers():
         dict(type="align_with_lane", target="o2", lane_id="forward"),
     ]
     rules = [dict(r, id=r["type"]) for r in rules]
-    _, log = refine([obj, dict(obj, z=20.)], bank, field, ["road"]*2, rules, steps=4)
+    _, log = refine([obj, dict(obj, z=20.)], bank, field, ["road"]*2, rules, steps=4,
+                    facings={"a": "front_+Z"})
     assert len(log["rules"]) == 7 and log["cost"] < log["initial_cost"]
 
 

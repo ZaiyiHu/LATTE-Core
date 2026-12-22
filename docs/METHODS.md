@@ -7,6 +7,7 @@
 Use Python 3.11 or 3.12 in a fresh environment on Linux or Windows. Run these commands at the repository root. The dedicated CPU wheel index is for this environment only.
 
 ```bash
+python -m pip install pip==25.2
 python -m pip install -r requirements-cpu.txt plyfile==1.1.3
 python -m pip install torch==2.4.1 --index-url https://download.pytorch.org/whl/cpu
 python -m agents.autoplan --backend replay --plan examples/sclo_plan.json --responses examples/sclo_review.json --out outputs/four --prompt "Place four spaced cones on the right side of the road."
@@ -17,13 +18,13 @@ Open `outputs/four/turn-01/`. Compare `initial.json` and `proposal.json`. The fi
 
 ## Run SCLO in HUGSIM
 
-Complete [steps 1 and 2](RUN.md#1-install-the-two-environments) and activate the simulator environment. Install the bundled bank once in a fresh directory. If that directory already contains v4 assets, skip the installer.
+Complete [steps 1 and 2](RUN.md#1-install-the-two-environments) and activate the simulator environment. Install the bundled bank once in a fresh directory. Re-running the v4.1 installer verifies existing conversion receipts.
 
 ```bash
 python -m scripts.install_sam3d_bank
 CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m agents.autoplan --backend replay \
   --plan examples/sclo_plan.json --responses examples/sclo_review.json \
-  --engine drive --ad-cuda "$POLICY_GPU" --out outputs/four-drive \
+  --engine drive --goal passage --ad-cuda "$POLICY_GPU" --out outputs/four-drive \
   --prompt "Place four spaced cones on the right side of the road."
 ```
 
@@ -59,14 +60,32 @@ The optimizer updates X, Z and normalized sine/cosine pairs with Adam for up to 
 - **Boundary** sums squared distances of all four corners outside the scene rectangle.
 - **Collision** uses separating-axis penetration for oriented rectangles. The release includes the initial ego and a 3 cm margin.
 - **Region** averages semantic support over a 5 × 5 footprint grid. A distance field supplies gradients away from the labeled cells.
-- **Relations** combine weighted `spacing`, `keep_clear`, `in_region`, `near_edge`, `align_with_lane`, `align_with` and `point_towards` terms. See [the schemas](../agents/traffic_dsl.py). IDs `o1`, `o2` and so on follow assignment order. Direction rules use local +Z. The forward reference and ego corridor are fixed in the initial ego frame.
+- **Relations** combine weighted `spacing`, `keep_clear`, `in_region`, `near_edge`, `align_with_lane`, `align_with` and `point_towards` terms. See [the schemas](../agents/traffic_dsl.py). IDs `o1`, `o2` and so on follow assignment order. Direction rules use calibrated front, travel or seat axes. The forward reference and ego corridor are fixed in the initial ego frame. Spacing parameters belong under `params`. Unknown or misplaced fields trigger feedback.
 
 The weights are 10, 5, 10 and 5, plus unit weight on the distance term. Return the lowest-cost iterate. The planner rejects overlap, out-of-bounds footprints and mean target support below 0.5 for any object. Relations are soft. Inspect their residuals before accepting an edit. Revisions keep the object bindings and the first valid rule set.
 
-`eis.json` measures impact along the initial straight reference. `eis_rollout.json` uses the recorded trajectory. Visibility uses planar rays against other inserted objects. Use `--min-eis` to require a minimum pre-drive score. The default of zero leaves this metric diagnostic. Driving success also requires route completion, no sampled collisions and the requested clearance. A successful drive alone cannot establish that a language request was satisfied.
+`eis.json` measures impact along the initial straight reference. For static layouts, `eis_rollout.json` uses the recorded trajectory. Moving objects receive only the initial EIS diagnostic. Visibility uses planar rays against other inserted objects. Use `--min-eis` to require a minimum pre-drive score. The default of zero leaves this metric diagnostic. Use `--goal scene` to evaluate a requested scene once, or `--goal passage` to require route completion, zero sampled collisions and the requested clearance.
+
+## Directions and motion
+
+The catalog states the facing **after conversion at placement yaw zero**. A positive heading turns from world +Z toward −X. [Heading conversion](../agents/heading.py) adds the signed axis offset to the placement yaw. A van with `front_-X` points forward at yaw −π/2. A bench with `seat_-Z` faces forward at yaw π. The footprint uses the placement yaw alone. SCLO rejects directional relations on objects without a calibrated direction. Inspect `heading_rad` and `shift_m` in `sclo.json`. An optional plan-level `max_shift_m` bounds each center's displacement from its proposal.
+
+For a moving group, set `motion` to `constant` or `waypoints` in the [Manager plan](../examples/moving_van_plan.json). Use a calibrated front or travel axis. Include the corresponding object-level motion in the Layout response. Omit both fields for static objects. In `map.png`, the dark triangle shows the calibrated facing and the blue line shows the requested path.
+
+```json
+{"type":"constant","speed_mps":1.0,"duration_s":4.0}
+```
+
+```json
+{"type":"waypoints","speed_mps":1.5,"waypoints":[[1,20],[0.6,24],[0,28]]}
+```
+
+Waypoints are world [X, Z] coordinates in metres. Begin near the starting proposal. The [controller](../sim/motion.py) follows a lookahead target and stops at the final point. SCLO optimizes the initial pose. At each simulation step the renderer transforms the original splats and updates the same object's collision box. The replay checker interpolates ego and actor poses together. Motion needs the render or drive engine. Render shows only the initial pose.
+
+Live Manager and Editor calls each have up to three validation attempts. Inspect `role_attempts.json` for rejection feedback and usage. The Layout Agent shares the bounded placement and review budget set by `--turns`. An invalid response cannot silently change the scene or select a different asset.
 
 ## Scope and licenses
 
-The [MIT license](../LICENSE) applies to original LATTE software. HUGSIM-derived simulator code retains [its MIT notice](../licenses/HUGSIM.txt). The UniAD adapter retains the [UniAD Apache 2.0 notice](../licenses/UniAD.txt). The adapters change scene loading, frame transforms, checkpoint paths, process isolation and rollout reporting.
+See [third-party credits](THIRD_PARTY.md) including the nuPlan tracker, VAD and Waymo. The [MIT license](../LICENSE) applies to original LATTE software. HUGSIM-derived simulator code retains [its MIT notice](../licenses/HUGSIM.txt). The UniAD adapter retains the [UniAD Apache 2.0 notice](../licenses/UniAD.txt). The adapters change scene loading, frame transforms, checkpoint paths, process isolation and rollout reporting.
 
 Bundled PLYs, example renders, dataset assets, branding, reference images, simulator scenes, external packages and model weights are outside the LATTE software license. Consult the source terms for each. The [dataset guide](https://huggingface.co/datasets/Zaiyi/LATTE-SAM3D-600/blob/main/resources/SAM3D_600/README.md) describes the reconstruction sources and processing.

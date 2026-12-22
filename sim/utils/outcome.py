@@ -28,6 +28,10 @@ def summarize(frames, stop):
         trace.append(dict(step=i, x=float(-box[1]), z=float(box[0]), yaw=float(-box[6]),
                           rc=float(frame["rc"]), deviation_m=float(frame["route_error_m"]),
                           collision=bool(frame["collision"]), clearance_m=gap))
+        if frame.get("actors"):
+            trace[-1]["actors"] = frame["actors"]
+        if "time_s" in frame:
+            trace[-1]["time_s"] = frame["time_s"]
     if not trace:
         raise RuntimeError("Policy returned no frames")
     collisions = [t["step"] for t in trace if t["collision"]]

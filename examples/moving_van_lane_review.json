@@ -1,0 +1,15 @@
+[
+  {
+    "action": "place",
+    "reason": "Start the van ahead in the lane, with its calibrated front facing forward.",
+    "objects": [{
+      "asset_key":"delivery_van_0000", "x":0.43, "z":27, "yaw":-1.405,
+      "scale":1.0, "lift_m":0.095,
+      "motion":{"type":"constant","speed_mps":1.0,"duration_s":4.0}
+    }],
+    "constraints": [
+      {"id":"lane","type":"align_with_lane","target":"o1","lane_id":"forward"}
+    ]
+  },
+  {"action":"accept","reason":"Test the moving van with the driving policy and check clearance."}
+]

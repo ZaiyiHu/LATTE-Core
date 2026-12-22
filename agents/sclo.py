@@ -8,6 +8,7 @@ from agents import traffic_dsl as dsl
 from agents.obb import _corners_xy, _loss_in_boundary, _yaw_from_sc
 from agents.surface import META, RES
 from agents.scene_trials import validate
+from agents.heading import offset, wrap
 
 
 def collision(x, z, yaw, w, l):
@@ -80,11 +81,19 @@ def check_rules(rules, ids, known):
         if rule.get("mode", "min_dist") not in ("min_dist", "repel"):
             raise ValueError("Unknown spacing mode")
         weight = rule.get("weight", 1.)
-        if not isinstance(weight, (int, float)) or not 0 < weight <= 100:
+        if type(weight) not in (int, float) or not 0 < weight <= 100:
             raise ValueError("Invalid rule weight")
         params = rule.get("params", {})
         if not isinstance(params, dict):
             raise ValueError("Expected a spacing parameter object")
+        if rule["type"] == "spacing":
+            key = "min_dist" if rule["mode"] == "min_dist" else "sigma"
+            if set(params) - {key} or (key in params and (
+                    type(params[key]) not in (int, float) or not 0 < params[key] <= 100)):
+                raise ValueError(f"Use params.{key} in (0, 100] for {rule['mode']}")
+        if (rule.get("a") == rule.get("b") and "a" in rule or
+                rule.get("src") == rule.get("dst") and "src" in rule):
+            raise ValueError("A direction rule needs distinct objects")
         offsets = rule.get("offset_range", [0., 1.])
         if not isinstance(offsets, list) or len(offsets) != 2:
             raise ValueError("Expected a pair of edge offsets")
@@ -95,7 +104,7 @@ def check_rules(rules, ids, known):
             raise ValueError("Invalid distance bounds")
 
 
-def refine(objects, bank, surface, regions, rules, steps=200):
+def refine(objects, bank, surface, regions, rules, steps=200, *, facings=None, max_shift_m=None):
     _, sizes = validate(objects, bank, initial=True)
     if len(objects) != len(regions) or not 1 <= steps <= 500:
         raise ValueError("Invalid object count or iteration limit")
@@ -104,9 +113,24 @@ def refine(objects, bank, surface, regions, rules, steps=200):
     if any(k not in prob for k in regions):
         raise ValueError("Missing semantic surface for requested region")
     check_rules(rules, ids, sdf)
+    if facings is None:
+        from agents.team import bundled
+        facings = {k: v["facing"] for k, v in bundled()[1].items()}
+    deltas = [offset(facings.get(o["asset_key"])) for o in objects]
+    needs = {"point_towards": ("src",), "align_with": ("a", "b"),
+             "align_with_lane": ("target",)}
+    for rule in rules:
+        for key in needs.get(rule["type"], ()):
+            if deltas[ids[rule[key]]] is None:
+                raise ValueError(f"{rule[key]} has no calibrated direction. Omit its direction rule.")
+    offsets = torch.tensor([d or 0. for d in deltas], dtype=torch.float32)
     w, l, _ = torch.tensor(sizes, dtype=torch.float32).T
     local = dsl.build_local_points(dsl.make_fixed_local_grid(5, 5, w.device, w.dtype), w, l)
     seed = torch.tensor([[o[k] for k in ("x", "z", "yaw")] for o in objects], dtype=w.dtype)
+    origins = seed[:, :2].clone()
+    if max_shift_m is not None and (type(max_shift_m) not in (int, float)
+                                    or not 0 <= max_shift_m <= 50):
+        raise ValueError("max_shift_m must be in [0, 50]")
     # Coincident boxes have no separation gradient at zero displacement.
     # Break only exact ties, deterministically, without moving other proposals.
     groups = {}
@@ -114,11 +138,24 @@ def refine(objects, bank, surface, regions, rules, steps=200):
         groups.setdefault((o["x"], o["z"]), []).append(i)
     for group in groups.values():
         if len(group) > 1:
-            offset = torch.linspace(-.002, .002, len(group))
-            seed[group, 0] += offset
-            seed[group, 1] += offset
+            jitter = torch.linspace(-.002, .002, len(group))
+            seed[group, 0] += jitter
+            seed[group, 1] += jitter
     x, z, angle = seed.T.clone().unbind()
     x, z = x.clone().requires_grad_(), z.clone().requires_grad_()
+
+    @torch.no_grad()
+    def project_positions():
+        if max_shift_m is not None:
+            delta = torch.stack((x, z), 1) - origins
+            ratio = (max_shift_m / delta.norm(dim=1, keepdim=True).clamp_min(1e-8)).clamp_max(1.)
+            bounded = origins + delta * ratio
+            x.copy_(bounded[:, 0])
+            z.copy_(bounded[:, 1])
+        z.clamp_(12., 65.)
+        x.clamp_(-14., 14.)
+
+    project_positions()
     sc = torch.stack([angle.sin(), angle.cos()], 1).requires_grad_()
     opt = torch.optim.Adam([x, z, sc], lr=.05)
     best = None
@@ -135,7 +172,8 @@ def refine(objects, bank, surface, regions, rules, steps=200):
         distance = sum(dsl.grid_sample_flat(sdf[r], grid[i:i+1]).relu().mean()
                        for i, r in enumerate(regions))
         relation, per, _, _ = dsl.compute_constraint_losses(
-            rules, x=x, z=z, yaw=yaw, w=w, l=l, agent_index=ids, semantic_sdf=sdf,
+            rules, x=x, z=z, yaw=yaw, headings=yaw + offsets, w=w, l=l,
+            agent_index=ids, semantic_sdf=sdf,
             semantic_meta=META, local_points=local, lane_yaw_map={"forward": 0.},
             ego_corridor=dict(cx=0., cz=22., half_w=1.3, half_l=12.))
         loss = 10*bound + 5*overlap + 10*semantic + 5*relation + distance
@@ -158,9 +196,11 @@ def refine(objects, bank, surface, regions, rules, steps=200):
         opt.step()
         with torch.no_grad():
             sc[:] = torch.nn.functional.normalize(sc, dim=1)
-            z.clamp_(12., 65.)
-            x.clamp_(-14., 14.)
+            project_positions()
     if best["boundary"] > .001 or min(best["coverage"]) < .5:
         raise ValueError(f"Outside target region after refinement: {best}")
     validate(result, bank)
+    best["shift_m"] = [math.hypot(a["x"]-b["x"], a["z"]-b["z"]) for a, b in zip(result, objects)]
+    best["heading_rad"] = {key: wrap(result[i]["yaw"] + deltas[i])
+                           for key, i in ids.items() if deltas[i] is not None}
     return result, best

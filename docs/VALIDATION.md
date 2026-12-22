@@ -1,4 +1,21 @@
-# Closed-loop checks for v4
+# Closed-loop checks
+
+## v4.1 delivery van
+
+We ran the [van walkthrough](RUN.md#evaluate-a-van-scene) with two fresh Linux virtual environments, CUDA 11.8 and RTX 3090 GPUs. We installed Python dependencies from the network and built HUGSIM_splat, tiny-cuda-nn and MMCV from pinned local source trees. We used existing scene files and model checkpoints. The three agent decisions were replayed. The policy inferred a new trajectory from the rendered views at every step.
+
+| Scene | Policy | Steps | Terminal event | Minimum sampled gap |
+| --- | --- | ---: | --- | ---: |
+| Moving van | UniAD | 24 | Foreground collision | 0.000 m |
+| Moving van | VAD | 35 | Route deviation | 0.559 m |
+| Parked van | UniAD | 212 | Route complete | 0.708 m |
+| Parked van | VAD | 11 | Foreground collision | 0.000 m |
+
+Both moving runs started at (−0.329, 26.203) m. The van faced within 0.031° of world +Z, traveled 4.000 m in four seconds and stayed at (−0.327, 30.203) m. The parked van stayed at (1.398, 21.758) m with a heading of 1.032°. We checked front-camera views and compared each reported clearance with an independent reconstruction using the saved actor poses. The [scene check](../scripts/reproduce.py) reports the vehicle's pose and travel separately from the policy event. These are individual runs. Timings and policy trajectories may vary.
+
+Two additional checks used UniAD. The waypoint follower reached (−1.3, 32.0) m and the policy collided at step 28. A local Responses SDK mock supplied invalid JSON, an incompatible asset ID and a malformed relation to the Manager, Editor and Layout Agent in turn. The next call for each role received validation feedback. The corrected moving-van scene ran to a collision at step 24. No live model was used.
+
+## Historical v4.0 runs
 
 We ran HUGSIM, UniAD and iLQR on the Waymo reconstruction `113792265837_0_200`. Each row records one rollout. The [presets](RUN.md#3-replay-the-bundled-examples) use fixed poses. The [SCLO example](METHODS.md#run-sclo-in-hugsim) replays agent proposals and optimizes them at run time. The recovery test uses the Responses SDK with scripted replies from a local HTTP server. The driving policy consumes newly rendered observations on every step. These runs do not measure live Astra performance.
 
@@ -23,7 +40,7 @@ We ran HUGSIM, UniAD and iLQR on the Waymo reconstruction `113792265837_0_200`. 
 
 We also started the Scene Editor with an empty bank and `--igac`. It built and registered the missing cone, bound the four slots, ran SCLO and reached `render_approved`. This separate integration check stopped at the preview. The IGAC drive in the table used the separately registered cone from the same reference.
 
-Success requires route completion, zero sampled foreground and background collisions and at least 0.5 m of foreground clearance. The gap measures horizontal distance between the ego rectangle and the closest inserted object box. The Waymo preset uses three front cameras and masks the rear views.
+The optional passage test requires route completion, zero sampled foreground and background collisions and at least 0.5 m of foreground clearance. The gap measures horizontal distance between the ego rectangle and the closest inserted object box. The Waymo preset uses three front cameras and masks the rear views.
 
 Run the [trajectory checker](../scripts/check_rollout.py) on the turn folder, for example `python -m scripts.check_rollout outputs/four-drive/turn-01`. It recomputes every logged gap from saved placements and converted dimensions, then divides each motion interval into ten equal parts with linear position and shortest-angle yaw interpolation. Background checks use scene points at simulator steps. This finite check concerns one reconstruction and does not establish continuous collision freedom.
 

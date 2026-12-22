@@ -6,14 +6,14 @@ import pytest
 
 from agents.scene_trials import validate
 from scripts.install_sam3d_bank import select, verify_source
-from scripts.reproduce import PROMPTS, check_corridor
+from scripts.reproduce import PROMPTS, check_corridor, review_path
 
 
 ROOT = Path(__file__).resolve().parents[1] / "examples"
 
 
 def layout(name):
-    return json.loads((ROOT / f"{name}_review.json").read_text())[0]["objects"]
+    return json.loads((ROOT / review_path(name).name).read_text())[0]["objects"]
 
 
 def test_bundled_assets():

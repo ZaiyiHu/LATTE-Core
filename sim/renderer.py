@@ -1,4 +1,4 @@
-"""Static, inference-only HUGSIM renderer for the Waymo preset."""
+"""Inference-only HUGSIM renderer for the Waymo preset."""
 from pathlib import Path
 import math
 
@@ -10,6 +10,7 @@ from scipy.spatial.transform import Rotation
 
 from sim.utils.sim_utils import fov2focal
 from sim.utils.outcome import static_yaw
+from sim.motion import controller
 
 
 def decode(params, ground=False):
@@ -56,6 +57,7 @@ class Renderer:
         # Retain the two labeled ground surfaces in this Waymo preset.
         self.sidewalk = torch.cat([p[0][p[-1].argmax(dim=-1) == 1] for p in self.parts]).cpu().numpy()
         self.boxes = []
+        self.moving = []
 
     def insert(self, root: Path, item, ground_y):
         key = item["asset_key"]
@@ -63,14 +65,34 @@ class Renderer:
             raise ValueError("Invalid asset ID")
         params, _ = torch.load(root / key / "gs.pth", map_location="cuda", weights_only=True)
         fields = decode(params)
+        spans = (fields[0].amax(0) - fields[0].amin(0)).tolist()
+        pose, box = self.pose_box(item, ground_y, spans)
+        if "motion" in item:
+            start = sum(len(p[0]) for p in self.parts)
+            indices = slice(start, start + len(fields[0]))
+            self.moving.append((controller(item), fields, indices, len(self.boxes), spans))
+        self.parts.append(transform(fields, pose))
+        self.boxes.append(box)
+
+    @staticmethod
+    def pose_box(item, ground_y, spans):
         x, z, yaw = item["x"], item["z"], item["yaw"]
         pose = np.eye(4)
         pose[:3, :3] = (Rotation.from_euler("y", -yaw).as_matrix()
                         @ Rotation.from_euler("x", np.pi).as_matrix())
         pose[:3, 3] = x, ground_y + item["y"], z
-        self.parts.append(transform(fields, pose))
-        spans = (fields[0].amax(0) - fields[0].amin(0)).tolist()
-        self.boxes.append([z, -x, -pose[1, 3], spans[0], spans[2], spans[1], static_yaw(pose)])
+        return pose, [z, -x, -pose[1, 3], spans[0], spans[2], spans[1], static_yaw(pose)]
+
+    def advance(self, dt, ground):
+        actors = {}
+        for planner, original, indices, index, spans in self.moving:
+            item = planner.update(dt)
+            pose, self.boxes[index] = self.pose_box(item, ground(item["x"], item["z"]), spans)
+            updated = transform(original, pose)
+            for field in (0, 3):
+                self.fields[field][indices] = updated[field]
+            actors[str(item["id"])] = {k: item[k] for k in ("x", "z", "yaw")}
+        return actors
 
     def prepare(self):
         # Downselect object SH bands to the background's degree once per layout.

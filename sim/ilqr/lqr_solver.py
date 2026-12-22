@@ -1,3 +1,5 @@
+# Copyright 2021 Motional. Apache-2.0. See docs/THIRD_PARTY.md.
+# Modified for LATTE/HUGSIM to run with local vehicle parameters and tracker utilities.
 """
 This provides an implementation of the iterative linear quadratic regulator (iLQR) algorithm for trajectory tracking.
 It is specialized to the case with a discrete-time kinematic bicycle model and a quadratic trajectory tracking cost.

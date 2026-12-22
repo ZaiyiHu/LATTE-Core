@@ -5,11 +5,11 @@ import time
 import os
 
 
-def launch(shell_path, cuda_id, output):
+def launch(shell_path, cuda_id, output, policy="uniad"):
     os.makedirs(output, exist_ok=True)
     with open(os.path.join(output, 'output.txt'), 'w') as f:
         process = subprocess.Popen(
-            ["bash", shell_path, cuda_id, output], stdout=f, stderr=f, start_new_session=True
+            ["bash", shell_path, cuda_id, output, policy], stdout=f, stderr=f, start_new_session=True
         )
     return process
 

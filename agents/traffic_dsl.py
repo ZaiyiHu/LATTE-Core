@@ -26,9 +26,8 @@ TRAFFIC_DSL_SCHEMAS: Dict[str, Dict[str, Any]] = {
             "target": {"type": "string"},
             "region_id": {"type": "string"},
             "weight": {"type": "number"},
-            "eps": {"type": "number"},
         },
-        "additionalProperties": True,
+        "additionalProperties": False,
     },
     "keep_clear": {
         "type": "object",
@@ -39,10 +38,9 @@ TRAFFIC_DSL_SCHEMAS: Dict[str, Dict[str, Any]] = {
             "region_id": {"type": "string"},
             "targets": {"type": "array", "items": {"type": "string"}},
             "weight": {"type": "number"},
-            "eps": {"type": "number"},
             "margin": {"type": "number"},
         },
-        "additionalProperties": True,
+        "additionalProperties": False,
     },
     "near_edge": {
         "type": "object",
@@ -59,9 +57,8 @@ TRAFFIC_DSL_SCHEMAS: Dict[str, Dict[str, Any]] = {
                 "items": {"type": "number"},
             },
             "weight": {"type": "number"},
-            "eps": {"type": "number"},
         },
-        "additionalProperties": True,
+        "additionalProperties": False,
     },
     "align_with_lane": {
         "type": "object",
@@ -72,9 +69,8 @@ TRAFFIC_DSL_SCHEMAS: Dict[str, Dict[str, Any]] = {
             "target": {"type": "string"},
             "lane_id": {"type": "string"},
             "weight": {"type": "number"},
-            "eps": {"type": "number"},
         },
-        "additionalProperties": True,
+        "additionalProperties": False,
     },
     "point_towards": {
         "type": "object",
@@ -88,9 +84,8 @@ TRAFFIC_DSL_SCHEMAS: Dict[str, Dict[str, Any]] = {
             "tolerance_deg": {"type": "number"},
             "eps_dist": {"type": "number"},
             "weight": {"type": "number"},
-            "eps": {"type": "number"},
         },
-        "additionalProperties": True,
+        "additionalProperties": False,
     },
     "align_with": {
         "type": "object",
@@ -103,9 +98,8 @@ TRAFFIC_DSL_SCHEMAS: Dict[str, Dict[str, Any]] = {
             "offset_deg": {"type": "number"},
             "tolerance_deg": {"type": "number"},
             "weight": {"type": "number"},
-            "eps": {"type": "number"},
         },
-        "additionalProperties": True,
+        "additionalProperties": False,
     },
     "spacing": {
         "type": "object",
@@ -117,9 +111,8 @@ TRAFFIC_DSL_SCHEMAS: Dict[str, Dict[str, Any]] = {
             "mode": {"type": "string"},
             "params": {"type": "object"},
             "weight": {"type": "number"},
-            "eps": {"type": "number"},
         },
-        "additionalProperties": True,
+        "additionalProperties": False,
     },
 }
 
@@ -134,11 +127,15 @@ def validate_constraints_json(constraints: Any) -> Tuple[bool, str]:
             if bad_key in c:
                 return False, f"forbidden field '{bad_key}': do not output absolute yaw"
         t = c.get("type")
-        if t not in ALLOWED_CONSTRAINT_TYPES:
+        if not isinstance(t, str) or t not in ALLOWED_CONSTRAINT_TYPES:
             return False, f"unknown constraint type: {t}"
         schema = TRAFFIC_DSL_SCHEMAS.get(t)
         if schema is None:
             return False, f"missing schema for type: {t}"
+        unknown = set(c) - set(schema["properties"])
+        if unknown:
+            hint = " Put distances under params." if t == "spacing" else ""
+            return False, f"Unknown fields for {t}: {sorted(unknown)}.{hint}"
         for req in schema.get("required", []):
             if req not in c:
                 return False, f"missing required field {req} for type {t}"
@@ -146,17 +143,9 @@ def validate_constraints_json(constraints: Any) -> Tuple[bool, str]:
         if t in ("point_towards", "align_with"):
             off = c.get("offset_deg", 0)
             tol = c.get("tolerance_deg", 30)
-            try:
-                off_i = int(round(float(off)))
-            except Exception:
-                return False, f"invalid offset_deg for type {t}"
-            try:
-                tol_i = int(round(float(tol)))
-            except Exception:
-                return False, f"invalid tolerance_deg for type {t}"
-            if off_i not in {0, 90, 180, -90}:
+            if type(off) not in (float, int) or off not in {0, 90, 180, -90}:
                 return False, f"offset_deg must be one of {{0,90,180,-90}} for type {t}"
-            if tol_i not in {15, 30, 45}:
+            if type(tol) not in (float, int) or tol not in {15, 30, 45}:
                 return False, f"tolerance_deg must be one of {{15,30,45}} for type {t}"
     return True, "ok"
 
@@ -252,6 +241,7 @@ def compute_constraint_losses(
     w: torch.Tensor,
     l: torch.Tensor,
     agent_index: Dict[str, int],
+    headings: torch.Tensor,
     semantic_sdf: Dict[str, torch.Tensor],
     semantic_meta: Dict[str, float],
     local_points: torch.Tensor,
@@ -353,8 +343,8 @@ def compute_constraint_losses(
             if idx is None or ref is None:
                 loss_r = torch.tensor(0.0, device=x.device)
             else:
-                dy = _wrap_to_pi(yaw[idx] - float(ref))
-                loss_r = 1.0 - torch.cos(dy)
+                dy = _wrap_to_pi(headings[idx] - float(ref))
+                loss_r = .5 * dy.square()
 
         elif t == "point_towards":
             src = str(c.get("src"))
@@ -392,12 +382,12 @@ def compute_constraint_losses(
                 dist_safe = torch.clamp(dist, min=float(eps_dist))
                 v = torch.stack([dx, dz], dim=-1) / dist_safe
                 v = _rot2(v, float(offset_deg))
-                u = _forward(yaw[idx_s])
+                u = _forward(headings[idx_s])
                 cos_sim = torch.sum(u * v)
                 cos_sim = torch.where(mask > 0.5, cos_sim, torch.tensor(1.0, device=x.device))
-                cos_tol = float(math.cos(float(tol_deg) * (math.pi / 180.0)))
-                margin = torch.tensor(cos_tol, device=x.device)
-                loss_r = (torch.clamp(margin - cos_sim, min=0.0) ** 2) * mask
+                target_angle = torch.atan2(-v[0], torch.where(mask.bool(), v[1], v.new_tensor(1.)))
+                delta = _wrap_to_pi(headings[idx_s] - target_angle)
+                loss_r = (delta.abs() - math.radians(tol_deg)).relu().square() * mask
                 details[cid] = {
                     "type": t,
                     "src": src,
@@ -433,12 +423,11 @@ def compute_constraint_losses(
                     "valid": False,
                 }
             else:
-                ua = _forward(yaw[idx_a])
-                vb = _rot2(_forward(yaw[idx_b]), float(offset_deg))
+                ua = _forward(headings[idx_a])
+                vb = _rot2(_forward(headings[idx_b]), float(offset_deg))
                 cos_sim = torch.sum(ua * vb)
-                cos_tol = float(math.cos(float(tol_deg) * (math.pi / 180.0)))
-                margin = torch.tensor(cos_tol, device=x.device)
-                loss_r = torch.clamp(margin - cos_sim, min=0.0) ** 2
+                delta = _wrap_to_pi(headings[idx_a] - headings[idx_b] - math.radians(offset_deg))
+                loss_r = (delta.abs() - math.radians(tol_deg)).relu().square()
                 details[cid] = {
                     "type": t,
                     "a": a,
