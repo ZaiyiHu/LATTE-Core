@@ -9,16 +9,16 @@ Complete the [moving van drive](../docs/RUN.md#evaluate-a-van-scene). Run from t
 ```bash
 source .venv-sim/bin/activate
 export SIM_GPU=0
-TURN=outputs/moving-uniad/run/turn-01
+TURN=outputs/moving-uniad/run/turn-01  # For VAD use outputs/moving-vad/run/turn-01
 CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m bonus.extract "$TURN" \
   --object-id 1 --out outputs/van-track
 ```
 
-Choose an `id` from `placements.json`. The extractor replays the poses, checks the camera mosaic and saves images, masks, depth and poses. For a custom data root, pass `--hugsim-root`.
+Choose an `id` from `placements.json`. The extractor saves images, masks, depth and poses. For a custom data root, pass `--hugsim-root`.
 
 ## 2. Preview seven textures
 
-Use a separate Python 3.10 environment on Linux with an NVIDIA GPU. Point `SD_MODEL` to a local **Stable Diffusion 2.1 Base** Diffusers folder with `model_index.json` and safetensors weights. Obtain the model separately under its own terms.
+Use Python 3.10 on Linux with an NVIDIA GPU. The [SD 2.1 Base community mirror](https://huggingface.co/sd2-community/stable-diffusion-2-1-base/tree/4e63672c03103b6c636b8fb4119ba982469b2955) provides the Diffusers files under Open RAIL++-M. If you already have the model, set `SD_MODEL` to the folder containing `model_index.json` and skip the 5.16 GB download.
 
 ```bash
 deactivate
@@ -29,6 +29,11 @@ python -m pip install numpy==1.26.4 opencv-python-headless==4.11.0.86 Pillow==11
   diffusers==0.34.0 transformers==4.53.2 accelerate==1.8.1 \
   safetensors==0.5.3 huggingface-hub==0.33.4
 export SD_MODEL=models/stable-diffusion-2-1-base
+huggingface-cli download sd2-community/stable-diffusion-2-1-base \
+  --revision 4e63672c03103b6c636b8fb4119ba982469b2955 --local-dir "$SD_MODEL" \
+  --include 'model_index.json' '*/*.json' 'tokenizer/merges.txt' \
+    'text_encoder/model.safetensors' 'unet/diffusion_pytorch_model.safetensors' \
+    'vae/diffusion_pytorch_model.safetensors'
 CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m bonus.refine preview outputs/van-track \
   --model "$SD_MODEL" --out outputs/van-options \
   --description "rear view of a white commercial cargo van, twin closed metal doors, black door handles, vertical red tail lamps, black bumper"

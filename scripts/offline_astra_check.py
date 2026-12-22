@@ -17,6 +17,8 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--backend", choices=["astra", "qwen"], default="astra")
     parser.add_argument("--engine", choices=["toy", "drive"], default="toy")
+    parser.add_argument("--asset-root", type=Path, default=Path("resources/SAM3D_ASSETS"),
+                        help="Converted asset directory for drives (installer --target)")
     parser.add_argument("--ad-cuda", default="1")
     parser.add_argument("--policy", choices=["uniad", "vad"], default="uniad")
     parser.add_argument("--motion-review", action="store_true", help="Drive the van twice with local visual replies")
@@ -92,7 +94,6 @@ def main():
 
     args.goal = "passage"
     args.max_steps, args.min_clearance, args.turns = 401, 0.5, 4
-    args.asset_root = Path("resources/SAM3D_ASSETS")
     args.prompt = "Park a van on the right." if toy else "Create a gentle detour with eight cones."
     if args.motion_review:
         args.goal = "scene"

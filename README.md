@@ -44,7 +44,7 @@ CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m scripts.reproduce --scene moving_van \
 
 In `outputs/moving-uniad/run/turn-01/drive/`, play `video.mp4` alongside `bev2d_simulation.mp4`.
 
-Switch to VAD with `--policy vad`. The setup guide also covers new prompts with Qwen3-VL-32B or Astra.
+For VAD, use `--policy vad --out outputs/moving-vad`. The setup guide also covers Qwen3-VL-32B and Astra.
 
 ## Bonus · Video refinement
 

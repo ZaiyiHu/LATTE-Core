@@ -13,6 +13,8 @@ import tempfile
 import numpy as np
 from PIL import Image, ImageOps
 
+from agents.replies import parse_json_reply
+
 
 def retrieve(query, candidates):
     if not candidates:
@@ -41,7 +43,10 @@ def localize(query, image, backend="astra"):
                     'in normalized 0..1 coordinates, or {} if absent.'},
                    {"role": "user", "content": [{"type": "text", "text": query},
                                                 {"type": "image_url", "image_url": {"url": uri}}]}])
-    return json.loads(text)
+    selection = parse_json_reply(text)
+    if not isinstance(selection, dict):
+        raise ValueError("Expected a JSON object for the crop")
+    return selection
 
 
 def crop(image, box):

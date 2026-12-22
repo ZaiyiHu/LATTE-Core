@@ -10,6 +10,7 @@ import numpy as np
 
 from agents import astra_api, qwen_api
 from agents import surface, team, visual_review
+from agents.replies import parse_json_reply
 from sim import waymo
 from agents.scene_trials import (assess, catalog, critical_frame, draw_map, materialize,
                                  road_hints, road_samples, run_sim, save, toy_drive, validate)
@@ -88,9 +89,7 @@ def ask(context, images, system=SYSTEM, *, backend="astra"):
 
 
 def parse(text):
-    if text.startswith("```") and text.endswith("```"):
-        text = text[3:-3].removeprefix("json").strip()
-    obj = json.loads(text)
+    obj = parse_json_reply(text)
     if not isinstance(obj, dict) or obj.get("action") not in ("place", "accept", "stop"):
         raise ValueError("Expected action place, accept or stop")
     fields = {"action", "reason"} | ({"objects"} if obj["action"] == "place" else set())

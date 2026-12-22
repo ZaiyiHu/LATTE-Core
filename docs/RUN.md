@@ -168,11 +168,13 @@ Follow [the four-cone walkthrough](METHODS.md#run-sclo-in-hugsim) to replay the 
 
 ## 4. Test collision recovery
 
-Install the bundled assets into `resources/SAM3D_ASSETS/`. The installer verifies existing conversions against their receipts. For changed files or a missing receipt, choose a fresh `--target` and pass the matching `--asset-root` to AutoPlan.
+The installer verifies existing conversions. If files or receipts have changed, set `BANK` to a fresh directory. Both commands use the same bank.
 
 ```bash
-python -m scripts.install_sam3d_bank
-CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m scripts.offline_astra_check --engine drive --ad-cuda "$POLICY_GPU" --out outputs/recovery
+BANK=resources/SAM3D_ASSETS
+python -m scripts.install_sam3d_bank --target "$BANK"
+CUDA_VISIBLE_DEVICES="$SIM_GPU" python -m scripts.offline_astra_check --engine drive \
+  --asset-root "$BANK" --ad-cuda "$POLICY_GPU" --out outputs/recovery
 ```
 
 The first drive intentionally collides. Expect `replan_required`, then `drive_pass` if the revised layout succeeds. A local SDK mock supplies six agent replies for eight cones. Each attempt runs SCLO, rendering, UniAD and iLQR from the same starting pose.
