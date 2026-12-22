@@ -77,6 +77,8 @@ Look for `drive_pass` and open `run/turn-01/drive/video.mp4` inside each output 
 
 [Preview on one GPU](docs/RUN.md#3-replay-the-bundled-examples) · [Test collision recovery](docs/RUN.md#4-test-collision-recovery) · [Use Qwen3-VL-32B](docs/RUN.md#qwen3-vl-32b) · [Use Astra](docs/RUN.md#astra)
 
+**[Bonus · Refine a recorded drive](bonus/README.md)** · Review seven diffusion edits of one object and export a separate front-camera video.
+
 ## Citation
 
 If you use LATTE in your research, please cite our [ACM Multimedia paper](https://doi.org/10.1145/3767308.3835614).

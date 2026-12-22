@@ -64,3 +64,6 @@
 !/docs/media/paper.svg
 !/docs/media/project.svg
 !/docs/media/roadside.png
+!/bonus/
+!/bonus/*.py
+!/bonus/README.md
